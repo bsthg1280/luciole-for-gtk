@@ -20,7 +20,9 @@
   </a>
 </p>
 
-# Luciole
+# Luciole for GTK
+
+> Forked from [noctalia-dev/luciole](https://github.com/noctalia-dev/luciole) — MIT License. Tailored for GTK desktops (GNOME Wayland, Cinnamon Wayland, etc.) with macOS Finder-inspired Liquid Glass UI, modern folder content previews, and menu zoom controls.
 
 A native Wayland file manager built to stay smooth: quick to start, fluid when scrolling through large folders, and previews that never block the window.
 
