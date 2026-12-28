@@ -2,20 +2,41 @@
 
 #include "core/log.h"
 #include "fs/directory_watch.h"
+#include "ui/gtk_theme_sync.h"
 #include "ui/palette_file.h"
 
 #include <glib.h>
 
 namespace {
   constexpr auto kLog = Logger("palette");
-}
+
+  bool schemaExists(const char* id) {
+    GSettingsSchemaSource* source = g_settings_schema_source_get_default();
+    if (source == nullptr) {
+      return false;
+    }
+    GSettingsSchema* schema = g_settings_schema_source_lookup(source, id, TRUE);
+    if (schema != nullptr) {
+      g_settings_schema_unref(schema);
+      return true;
+    }
+    return false;
+  }
+} // namespace
 
 luciole::PaletteWatcher::PaletteWatcher(ColorScheme scheme) : m_path(palettePath()), m_scheme(scheme) {
   watch();
+  watchGSettings();
   reload();
 }
 
 luciole::PaletteWatcher::~PaletteWatcher() {
+  if (m_gsettings != nullptr) {
+    if (m_gsettingsHandler != 0) {
+      g_signal_handler_disconnect(m_gsettings, m_gsettingsHandler);
+    }
+    g_object_unref(m_gsettings);
+  }
   if (m_debounce) {
     g_source_destroy(m_debounce);
     g_source_unref(m_debounce);
@@ -31,16 +52,24 @@ void luciole::PaletteWatcher::setScheme(ColorScheme scheme) {
 }
 
 void luciole::PaletteWatcher::reload() {
-  auto palette = loadPalette(m_path, m_scheme);
-  if (!palette) {
-    kLog.warn("{}", palette.error());
+  std::error_code ec;
+  if (std::filesystem::exists(m_path, ec)) {
+    auto palette = loadPalette(m_path, m_scheme);
+    if (!palette) {
+      kLog.warn("{}", palette.error());
+      return;
+    }
+    setPalette(*palette);
     return;
   }
-  setPalette(*palette);
+  if (auto gtkPalette = loadGtkThemePalette(m_scheme)) {
+    setPalette(*gtkPalette);
+    return;
+  }
+  setPalette(defaultPalette(m_scheme));
 }
 
 void luciole::PaletteWatcher::scheduleReload() {
-  // Template writers may truncate, write and rename in quick succession; apply the settled file once.
   if (m_debounce) {
     g_source_destroy(m_debounce);
     g_source_unref(m_debounce);
@@ -60,6 +89,29 @@ void luciole::PaletteWatcher::scheduleReload() {
   g_source_attach(m_debounce, g_main_context_default());
 }
 
+void luciole::PaletteWatcher::watchGSettings() {
+  const char* schema = schemaExists("org.gnome.desktop.interface") ? "org.gnome.desktop.interface"
+      : schemaExists("org.cinnamon.desktop.interface")             ? "org.cinnamon.desktop.interface"
+                                                                   : nullptr;
+  if (schema == nullptr) {
+    return;
+  }
+  m_gsettings = g_settings_new(schema);
+  m_gsettingsHandler = g_signal_connect(
+      m_gsettings, "changed",
+      G_CALLBACK(+[](GSettings*, gchar* key, gpointer userData) {
+        if (key == nullptr) {
+          return;
+        }
+        const std::string_view k(key);
+        if (k == "gtk-theme" || k == "color-scheme" || k == "accent-color") {
+          static_cast<PaletteWatcher*>(userData)->scheduleReload();
+        }
+      }),
+      this
+  );
+}
+
 void luciole::PaletteWatcher::watch() {
   const auto folder = m_path.parent_path();
   std::error_code error;
@@ -73,7 +125,6 @@ void luciole::PaletteWatcher::watch() {
     });
   }
 
-  // Template writers replace a linked file at its target. A target that is gone keeps its watch, to see it return.
   const auto resolved = std::filesystem::canonical(m_path, error);
   if (error || resolved == m_resolved) {
     return;

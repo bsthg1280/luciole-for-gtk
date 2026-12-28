@@ -1342,110 +1342,86 @@ void MenuController::openMenu() {
   entries.push_back(actionEntry(Action::About, request));
   entries.push_back({.label = "", .separator = true});
   entries.push_back(actionEntry(Action::CloseWindow, request));
-  constexpr float kZoomBarHeight = 44.0F;
-  constexpr float kZoomBtnHeight = 28.0F;
-  Button* minusBtn = nullptr;
+  constexpr float kZoomBarHeight = 48.0F;
+  Slider* zoomSlider = nullptr;
   Button* resetBtn = nullptr;
-  Button* plusBtn = nullptr;
-  // Use a shared state struct so callbacks safely read the live button pointers without dangling references.
   struct ZoomBarRefs {
-    Button* minus = nullptr;
+    Slider* slider = nullptr;
     Button* reset = nullptr;
-    Button* plus = nullptr;
+    bool updating = false;
   };
   auto refs = std::make_shared<ZoomBarRefs>();
-  const auto applyRefs = [this, lifetime = std::weak_ptr(m_lifetime), refs]() {
+  const auto syncZoomLabel = [this, lifetime = std::weak_ptr(m_lifetime), refs](bool syncSlider) {
     if (lifetime.expired() || m_page.popupSurface() == nullptr) {
       return;
-    }
-    const int step = m_page.zoomStep();
-    const int count = m_page.zoomStepCount();
-    if (refs->minus) {
-      refs->minus->setEnabled(step > 0);
-    }
-    if (refs->plus) {
-      refs->plus->setEnabled(step + 1 < count);
     }
     if (refs->reset) {
       refs->reset->setText(std::format("{}%", m_page.zoomPercent()));
     }
+    if (syncSlider && refs->slider) {
+      refs->updating = true;
+      refs->slider->setValue(static_cast<double>(m_page.zoomStep()));
+      refs->updating = false;
+    }
     m_page.popupSurface()->requestLayout();
   };
+  const double maxStep = static_cast<double>(std::max(0, m_page.zoomStepCount() - 1));
   auto zoomBar = ui::row(
       {.align = FlexAlign::Center,
        .gap = Style::spaceSm,
        .paddingV = 6.0F,
        .paddingH = 12.0F,
        .height = kZoomBarHeight},
-      ui::label(
-          {.text = "Zoom",
-           .fontSize = Style::fontSizeBody,
-           .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
-           .flexGrow = 1.0F}
+      ui::glyph(
+          {.glyph = "zoom-out",
+           .glyphSize = 15.0F,
+           .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}
       ),
-      ui::row(
-          {.align = FlexAlign::Center,
-           .gap = 2.0F,
-           .padding = 2.0F,
-           .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.55F),
-           .radius = (kZoomBtnHeight + 4.0F) * 0.5F},
-          ui::button(
-              {.out = &minusBtn,
-               .glyph = "minus",
-               .glyphSize = 14.0F,
-               .controlHeight = kZoomBtnHeight,
-               .enabled = m_page.zoomStep() > 0,
-               .variant = ButtonVariant::Ghost,
-               .tooltip = "Zoom Out",
-               .minWidth = kZoomBtnHeight,
-               .maxWidth = kZoomBtnHeight,
-               .padding = 0.0F,
-               .radius = kZoomBtnHeight * 0.5F,
-               .onClick =
-                   [this, applyRefs] {
-                     m_page.changeZoomStep(m_page.zoomStep() - 1);
-                     applyRefs();
-                   }}
-          ),
-          ui::button(
-              {.out = &resetBtn,
-               .text = std::format("{}%", m_page.zoomPercent()),
-               .fontSize = Style::fontSizeCaption,
-               .controlHeight = kZoomBtnHeight,
-               .variant = ButtonVariant::Ghost,
-               .tooltip = "Reset Zoom",
-               .minWidth = 52.0F,
-               .paddingH = 6.0F,
-               .radius = kZoomBtnHeight * 0.5F,
-               .onClick =
-                   [this, applyRefs] {
-                     m_page.resetZoom();
-                     applyRefs();
-                   }}
-          ),
-          ui::button(
-              {.out = &plusBtn,
-               .glyph = "plus",
-               .glyphSize = 14.0F,
-               .controlHeight = kZoomBtnHeight,
-               .enabled = m_page.zoomStep() + 1 < m_page.zoomStepCount(),
-               .variant = ButtonVariant::Ghost,
-               .tooltip = "Zoom In",
-               .minWidth = kZoomBtnHeight,
-               .maxWidth = kZoomBtnHeight,
-               .padding = 0.0F,
-               .radius = kZoomBtnHeight * 0.5F,
-               .onClick =
-                   [this, applyRefs] {
-                     m_page.changeZoomStep(m_page.zoomStep() + 1);
-                     applyRefs();
-                   }}
-          )
+      ui::slider(
+          {.out = &zoomSlider,
+           .minValue = 0.0,
+           .maxValue = maxStep,
+           .step = 1.0,
+           .value = static_cast<double>(m_page.zoomStep()),
+           .enabled = maxStep > 0.0,
+           .trackHeight = 5.0F,
+           .thumbSize = 14.0F,
+           .controlHeight = 28.0F,
+           .wheelAdjustEnabled = true,
+           .flexGrow = 1.0F,
+           .onValueChanged =
+               [this, refs, syncZoomLabel](double value) {
+                 if (refs->updating) {
+                   return;
+                 }
+                 m_page.changeZoomStep(static_cast<int>(std::lround(value)));
+                 syncZoomLabel(false);
+               }}
+      ),
+      ui::glyph(
+          {.glyph = "zoom-in",
+           .glyphSize = 15.0F,
+           .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}
+      ),
+      ui::button(
+          {.out = &resetBtn,
+           .text = std::format("{}%", m_page.zoomPercent()),
+           .fontSize = Style::fontSizeCaption,
+           .controlHeight = 26.0F,
+           .variant = ButtonVariant::Ghost,
+           .tooltip = "Reset Zoom",
+           .minWidth = 48.0F,
+           .paddingH = 6.0F,
+           .radius = 13.0F,
+           .onClick =
+               [this, syncZoomLabel] {
+                 m_page.resetZoom();
+                 syncZoomLabel(true);
+               }}
       )
   );
-  refs->minus = minusBtn;
+  refs->slider = zoomSlider;
   refs->reset = resetBtn;
-  refs->plus = plusBtn;
   showContextMenu(
       std::move(entries),
       [this, request](int id) {

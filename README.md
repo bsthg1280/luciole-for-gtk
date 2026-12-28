@@ -1,111 +1,73 @@
 <p align="center">
-  <img src="assets/icons/dev.noctalia.luciole.svg" alt="Luciole Logo" width="192" />
+  <img src="assets/icons/dev.noctalia.luciole.svg" alt="Luciole for GTK Logo" width="160" />
+</p>
+
+<h1 align="center">Luciole for GTK</h1>
+
+<p align="center">
+  <strong>A native Wayland file manager forked from <a href="https://github.com/noctalia-dev/luciole">noctalia-dev/luciole</a>, tailored for GTK desktops (GNOME Wayland, Cinnamon Wayland, etc.) with Liquid Glass UI, modern 4-type folder previews, automatic GTK theme sync, and an ergonomic zoom slider.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/noctalia-dev/luciole/commits">
-    <img src="https://img.shields.io/github/last-commit/noctalia-dev/luciole?style=for-the-badge&labelColor=FFF59B&color=FFF59B&logo=git&logoColor=070722&label=commit" alt="Last commit" />
-  </a>
-  <a href="https://github.com/noctalia-dev/luciole/releases/latest">
-    <img src="https://img.shields.io/github/v/release/noctalia-dev/luciole?style=for-the-badge&labelColor=FFF59B&color=FFF59B&logo=github&logoColor=070722&label=release" alt="Latest release" />
-  </a>
-  <a href="https://github.com/noctalia-dev/luciole/stargazers">
-    <img src="https://img.shields.io/github/stars/noctalia-dev/luciole?style=for-the-badge&labelColor=FFF59B&color=FFF59B&logo=github&logoColor=070722" alt="GitHub stars" />
-  </a>
-  <a href="https://docs.noctalia.dev/luciole/">
-    <img src="https://img.shields.io/badge/docs-FFF59B?style=for-the-badge&logo=gitbook&logoColor=070722&labelColor=FFF59B" alt="Documentation" />
-  </a>
-  <a href="https://discord.noctalia.dev">
-    <img src="https://img.shields.io/badge/discord-FFF59B?style=for-the-badge&labelColor=FFF59B&logo=discord&logoColor=070722" alt="Discord" />
-  </a>
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="MIT License" />
+  <img src="https://img.shields.io/badge/C%2B%2B-23-00599C?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++23" />
+  <img src="https://img.shields.io/badge/Wayland-Native-yellow?style=for-the-badge" alt="Native Wayland" />
+  <img src="https://img.shields.io/badge/GTK%20DE-GNOME%20%7C%20Cinnamon-4A86CF?style=for-the-badge" alt="GTK Desktops" />
 </p>
 
-# Luciole for GTK
+---
 
-> Forked from [noctalia-dev/luciole](https://github.com/noctalia-dev/luciole) — MIT License. Tailored for GTK desktops (GNOME Wayland, Cinnamon Wayland, etc.) with macOS Finder-inspired Liquid Glass UI, modern folder content previews, and menu zoom controls.
+## Screenshots
 
-A native Wayland file manager built to stay smooth: quick to start, fluid when scrolling through large folders, and previews that never block the window.
+### Grid View — 4-Type Folder Previews & Liquid Glass Chrome
+![Luciole for GTK Grid View Showcase](docs/screenshots/grid-folder-showcase.png)
 
-It offers grid, list and Miller column views, tabs, split view and rich file previews, and runs on any Wayland compositor. It also serves as the Open and Save file picker for other applications through xdg-desktop-portal. It pairs naturally with [Noctalia](https://github.com/noctalia-dev/noctalia) and [Umbriel](https://github.com/noctalia-dev/umbriel). Under the hood: C++23, direct Wayland and OpenGL ES, with no Qt or GTK.
+### List View — Floating Glass Sidebar, Preview Panel & Adaptive macOS Traffic Lights
+![Luciole for GTK List View Showcase](docs/screenshots/list-folder-previews.png)
 
-<table>
-  <tr>
-    <td><a href="assets/screenshots/quick-look.png"><img src="assets/screenshots/quick-look.png" alt="Quick Look dialog previewing a painting over the grid view" width="440" /></a></td>
-    <td><a href="assets/screenshots/list-grouped.png"><img src="assets/screenshots/list-grouped.png" alt="Downloads in list view, grouped by type, with the preview pane" width="440" /></a></td>
-  </tr>
-  <tr>
-    <td><a href="assets/screenshots/columns-text-preview.png"><img src="assets/screenshots/columns-text-preview.png" alt="Column view with a Markdown file previewed as text" width="440" /></a></td>
-    <td><a href="assets/screenshots/split-view.png"><img src="assets/screenshots/split-view.png" alt="Split view with a grid of paintings and the Downloads list" width="440" /></a></td>
-  </tr>
-</table>
+---
 
-## Why Luciole?
+## Why Luciole for GTK? (Advantages over Upstream)
 
-We wanted a file manager that responds as fast as we can move. Folders with thousands of files should open and scroll without a stutter, thumbnails should fill in as you go instead of freezing the view, and a second window should not cost a second application.
+Upstream [noctalia-dev/luciole](https://github.com/noctalia-dev/luciole) is built primarily for the Noctalia shell ecosystem and expects a manually managed `colors.toml`. **Luciole for GTK** keeps **100% of Luciole's ultra-fast C++23 / Wayland / OpenGL ES core & UX** while adding desktop integration and visual upgrades designed for GTK users:
 
-That shaped how Luciole is built:
+| Feature | Upstream `noctalia-dev/luciole` | **Luciole for GTK** |
+| :--- | :--- | :--- |
+| **GTK Theme Sync (GNOME / Cinnamon)** | Static built-in Noctalia palette unless `colors.toml` is written manually | **Automatic & live-reloading:** listens to `GSettings` (`gtk-theme`, `color-scheme`, `accent-color`) and parses `@define-color` from active GTK3/GTK4 CSS (`colors.toml` still works as override) |
+| **Window Controls (`button-layout`)** | Fixed right-side Tabler glyphs | **Adaptive:** follows `button-layout` on standard GTK themes (Adwaita, Mint-Y, Colloid…), and automatically renders **16×16 macOS traffic lights** on the left with hover symbols for macOS-inspired themes (MacTahoe, WhiteSur, Mojave…) |
+| **Liquid Glass & Finder-Inspired Chrome** | Flat solid containers | Custom **OpenGL ES SDF specular rim & sheen shader**, rounded floating glass **Sidebar** & **Preview Panel**, pill-shaped breadcrumb/search/tabs/buttons, and rounded transparent outer window corners |
+| **Smart 4-Type Folder Content Previews** | Plain folder icon only | **2×2 showcase pocket with a 60% low translucent glass flap** displaying up to **4 diverse file types** per folder (`Image`, `Video ▶`, `PDF`, `DOC`, `XLS`, `PPT`, `Code`, `Audio`, `ZIP`, `Subfolder`, `Document`) — async, non-blocking, works in **Grid View, List View (`≥ 32px`), Preview Panel & Quick Preview (`Space`)** |
+| **Ergonomic Zoom Slider** | Keyboard shortcuts / Ctrl+Scroll only | Smooth **`ui::slider` zoom control** with live `%` reset pill right inside the `⋮` menu — works across Grid, List, and Miller views without closing the menu |
+| **Core UX & Performance** | C++23, native Wayland, tabs, split view, Miller columns, batch rename, disk usage, `xdg-desktop-portal` | **100% preserved** |
 
-- **GPU rendering:** the interface draws directly through OpenGL ES, so scrolling, zooming and resizing stay fluid even with many thumbnails on screen.
-- **Nothing blocks the window:** folder listing, file operations and thumbnail decoding run in the background, and image decoding happens in sandboxed helper processes.
-- **One process, many windows:** every window shares a single process, so extra windows and tabs stay light on memory.
-- **Shared caches:** thumbnails are reused from the standard freedesktop cache, so folders you have already browsed in other file managers appear instantly.
+> **Note:** Like upstream Luciole, this is a native **Wayland** application (no X11 backend). It runs smoothly on **GNOME Wayland**, **Cinnamon Wayland**, Hyprland, Sway, Niri, and KDE Wayland.
 
-It also aims to be complete enough for everyday work with archives, network shares and large photo folders, while staying consistent with the rest of the Noctalia family.
+---
 
-To understand the values and philosophy guiding the project, read our [ethos](https://noctalia.dev/ethos).
+## Build & Installation
 
-## Features
+### Dependencies (Arch / Manjaro)
+```bash
+sudo pacman -S --needed --asdeps meson ninja nlohmann-json stb wayland-protocols
+```
+Runtime dependencies: `cairo`, `curl`, `dconf`, `fontconfig`, `freetype2`, `gdk-pixbuf2`, `glib2`, `gsettings-desktop-schemas`, `gvfs`, `harfbuzz`, `libarchive`, `libglvnd`, `libpng`, `librsvg`, `libxkbcommon`, `libxml2`, `pango`, `tomlplusplus`, `wayland`, `xz`.
 
-- **Browsing:** grid, list and optional Miller columns, with tabs, separate windows, split view, adjustable zoom, sortable detail columns and Type/Date Modified grouping in Grid and List
-- **Navigation and search:** clickable breadcrumbs, path completion, recursive filename search and instant filtering of the current folder
-- **Thumbnails and previews:** images, video, text and PDF pages, plus file and media metadata
-- **File operations:** copy, move, links, batch rename, folder merging, conflict choices, Trash and restoration, with [Undo and Redo](docs/user/undo-redo.md) for most actions
-- **Archives:** browse, create and extract, with password prompts for [encrypted formats](docs/user/archives.md#supported-inputs)
-- **Places:** an adaptive sidebar with shared bookmarks, mounted drives, LUKS unlock prompts and optional folder trees
-- **File picker:** a [portal backend](docs/user/file-picker.md) that provides Luciole's Open and Save dialogs to other applications
-- **Desktop integration:** SFTP, SMB and WebDAV locations, Open With, terminal actions and [custom scripts](docs/user/scripts.md)
-- **Configuration:** built-in settings, live-reloaded TOML, icon themes and configurable colors
-
-## Install and run
-
-See the [installation guide](docs/user/installation.md) for Arch Linux, Fedora, Debian and Ubuntu packages, source builds and Nix. Signed release artifacts are on the [releases page](https://github.com/noctalia-dev/luciole/releases); [MAINTAINERS.md](MAINTAINERS.md) lists the trusted signers and the signature policy. Then launch Luciole from your application menu, or from a terminal:
-
-```sh
-luciole
-luciole ~/Downloads
+### Compile & Install
+```bash
+git clone https://github.com/bsthg1280/luciole-for-gtk.git
+cd luciole-for-gtk
+meson setup build-release --prefix=/usr --buildtype=release -Db_ndebug=true -Dtests=disabled -Dbuild_revision="$(git rev-parse --short=9 HEAD)"
+meson compile -C build-release
+sudo meson install -C build-release
 ```
 
-## Configuration
+### Configuration
+- **Automatic GTK theme sync** works out of the box when `~/.config/luciole/colors.toml` is absent.
+- Creating `~/.config/luciole/colors.toml` lets you override the palette manually with live reload.
+- In `~/.config/luciole/settings.toml`, set `folder_previews = true` (default) or `false` under `[browser]`, or toggle **Folder Previews** directly in **Settings → Thumbnails**.
 
-Open Settings with Ctrl+, or from the main menu; changes apply immediately. For manual configuration, use `~/.config/luciole/config.toml`. The [configuration guide](docs/user/configuration.md) covers every preference.
+---
 
-## Contributing
+## Attribution & License
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development builds, code style, architecture and checks. Bug reports and questions go to the [issue tracker](https://github.com/noctalia-dev/luciole/issues); [Discord](https://discord.noctalia.dev) is for community chat, not support.
-
-Translations are welcome on [Noctalia Translate](https://i18n.noctalia.dev).
-
-## Donations
-
-Donations are appreciated but completely optional.
-
-<p>
-  <a href="https://www.buymeacoffee.com/noctalia">
-    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFF59B?style=for-the-badge&logo=buymeacoffee&logoColor=070722&labelColor=FFF59B" alt="Buy Me a Coffee">
-  </a>
-  <a href="https://ko-fi.com/noctaliadev">
-    <img src="https://img.shields.io/badge/Ko--fi-FFF59B?style=for-the-badge&logo=kofi&logoColor=070722&labelColor=FFF59B" alt="Ko-fi">
-  </a>
-</p>
-
-## License
-
-MIT License. See [LICENSE](LICENSE) for details.
-
-## Star History
-
-<p align="center">
-  <a href="https://noctalia.dev/luciole">
-    <img src="https://api.noctalia.dev/stars-animated/luciole" alt="Star History" />
-  </a>
-</p>
+Forked from **[noctalia-dev/luciole](https://github.com/noctalia-dev/luciole)** under the **MIT License**. See [LICENSE](LICENSE) for full copyright and license terms.

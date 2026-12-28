@@ -32,12 +32,16 @@
 #include "ui/controls/permission_editor.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/tooltip_presenter.h"
+#include "ui/gtk_theme_sync.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "wayland/popup_surface.h"
 #include "wayland/text_input_service.h"
 #include "wayland/toplevel_surface.h"
+#include <GLES2/gl2.h>
+#include <cairo/cairo.h>
+#include <cstdlib>
 #include "wayland/wayland_connection.h"
 #include "xdg-shell-client-protocol.h"
 
@@ -2188,50 +2192,6 @@ void WorkspaceApplication::rebuildStrip(Host& host, const luciole::TabWindow& wi
   }
   const auto windowId = host.id;
   std::unique_ptr<Flex> trafficLights;
-  if (decorated) {
-    trafficLights = ui::row(
-        {.out = &host.trafficLights, .align = FlexAlign::Center, .gap = kTrafficLightGap},
-        ui::button(
-            {.glyph = "x",
-             .glyphSize = kTrafficLightGlyphSize,
-             .controlHeight = kTrafficLightSize,
-             .variant = ButtonVariant::Ghost,
-             .customPalette = trafficLightPalette(0xff5f57, 0xff453a, 0xd93c34, 0x4d0000, 0x000000),
-             .tooltip = luciole::shortcutTooltip(i18n::tr("app.window.close"), luciole::KeybindCommand::CloseWindow),
-             .minWidth = kTrafficLightSize,
-             .maxWidth = kTrafficLightSize,
-             .padding = 0.0F,
-             .radius = kTrafficLightSize * 0.5F,
-             .onClick = [&host] { host.surface.close(); }}
-        ),
-        ui::button(
-            {.glyph = "minus",
-             .glyphSize = kTrafficLightGlyphSize,
-             .controlHeight = kTrafficLightSize,
-             .variant = ButtonVariant::Ghost,
-             .customPalette = trafficLightPalette(0xfebc2e, 0xf5a623, 0xd4941e, 0x5a3d00, 0x000000),
-             .tooltip = i18n::tr("app.window.minimize"),
-             .minWidth = kTrafficLightSize,
-             .maxWidth = kTrafficLightSize,
-             .padding = 0.0F,
-             .radius = kTrafficLightSize * 0.5F,
-             .onClick = [&host] { host.surface.minimize(); }}
-        ),
-        ui::button(
-            {.glyph = "plus",
-             .glyphSize = kTrafficLightGlyphSize,
-             .controlHeight = kTrafficLightSize,
-             .variant = ButtonVariant::Ghost,
-             .customPalette = trafficLightPalette(0x28c840, 0x1fb436, 0x18982c, 0x004d0c, 0x000000),
-             .tooltip = i18n::tr("app.window.toggle-maximized"),
-             .minWidth = kTrafficLightSize,
-             .maxWidth = kTrafficLightSize,
-             .padding = 0.0F,
-             .radius = kTrafficLightSize * 0.5F,
-             .onClick = [&host] { host.surface.toggleMaximized(); }}
-        )
-    );
-  }
   auto actions = ui::row(
       {.out = &host.stripActions, .align = FlexAlign::Center, .gap = Style::spaceXs},
       ui::button(
@@ -2247,6 +2207,105 @@ void WorkspaceApplication::rebuildStrip(Host& host, const luciole::TabWindow& wi
            }}
       )
   );
+  if (decorated) {
+    const auto deco = luciole::readGtkWindowDecorationConfig();
+    const auto makeMacButton = [&host](const std::string& kind) -> std::unique_ptr<Button> {
+      if (kind == "close") {
+        return ui::button(
+            {.glyph = "x",
+             .glyphSize = kTrafficLightGlyphSize,
+             .controlHeight = kTrafficLightSize,
+             .variant = ButtonVariant::Ghost,
+             .customPalette = trafficLightPalette(0xff5f57, 0xff453a, 0xd93c34, 0x4d0000, 0x000000),
+             .tooltip = luciole::shortcutTooltip(i18n::tr("app.window.close"), luciole::KeybindCommand::CloseWindow),
+             .minWidth = kTrafficLightSize,
+             .maxWidth = kTrafficLightSize,
+             .padding = 0.0F,
+             .radius = kTrafficLightSize * 0.5F,
+             .onClick = [&host] { host.surface.close(); }}
+        );
+      }
+      if (kind == "minimize") {
+        return ui::button(
+            {.glyph = "minus",
+             .glyphSize = kTrafficLightGlyphSize,
+             .controlHeight = kTrafficLightSize,
+             .variant = ButtonVariant::Ghost,
+             .customPalette = trafficLightPalette(0xfebc2e, 0xf5a623, 0xd4941e, 0x5a3d00, 0x000000),
+             .tooltip = i18n::tr("app.window.minimize"),
+             .minWidth = kTrafficLightSize,
+             .maxWidth = kTrafficLightSize,
+             .padding = 0.0F,
+             .radius = kTrafficLightSize * 0.5F,
+             .onClick = [&host] { host.surface.minimize(); }}
+        );
+      }
+      return ui::button(
+          {.glyph = "plus",
+           .glyphSize = kTrafficLightGlyphSize,
+           .controlHeight = kTrafficLightSize,
+           .variant = ButtonVariant::Ghost,
+           .customPalette = trafficLightPalette(0x28c840, 0x1fb436, 0x18982c, 0x004d0c, 0x000000),
+           .tooltip = i18n::tr("app.window.toggle-maximized"),
+           .minWidth = kTrafficLightSize,
+           .maxWidth = kTrafficLightSize,
+           .padding = 0.0F,
+           .radius = kTrafficLightSize * 0.5F,
+           .onClick = [&host] { host.surface.toggleMaximized(); }}
+      );
+    };
+    const auto makeGtkButton = [&host](const std::string& kind) -> std::unique_ptr<Button> {
+      if (kind == "close") {
+        return ui::button(
+            {.glyph = "x",
+             .glyphSize = 14.0F,
+             .controlHeight = 28.0F,
+             .variant = ButtonVariant::Ghost,
+             .tooltip = luciole::shortcutTooltip(i18n::tr("app.window.close"), luciole::KeybindCommand::CloseWindow),
+             .minWidth = 28.0F,
+             .maxWidth = 28.0F,
+             .padding = 0.0F,
+             .radius = 14.0F,
+             .onClick = [&host] { host.surface.close(); }}
+        );
+      }
+      if (kind == "minimize") {
+        return ui::button(
+            {.glyph = "minus",
+             .glyphSize = 14.0F,
+             .controlHeight = 28.0F,
+             .variant = ButtonVariant::Ghost,
+             .tooltip = i18n::tr("app.window.minimize"),
+             .minWidth = 28.0F,
+             .maxWidth = 28.0F,
+             .padding = 0.0F,
+             .radius = 14.0F,
+             .onClick = [&host] { host.surface.minimize(); }}
+        );
+      }
+      return ui::button(
+          {.glyph = "square",
+           .glyphSize = 13.0F,
+           .controlHeight = 28.0F,
+           .variant = ButtonVariant::Ghost,
+           .tooltip = i18n::tr("app.window.toggle-maximized"),
+           .minWidth = 28.0F,
+           .maxWidth = 28.0F,
+           .padding = 0.0F,
+           .radius = 14.0F,
+           .onClick = [&host] { host.surface.toggleMaximized(); }}
+      );
+    };
+    if (!deco.leftButtons.empty()) {
+      trafficLights = ui::row({.out = &host.trafficLights, .align = FlexAlign::Center, .gap = kTrafficLightGap});
+      for (const auto& btn : deco.leftButtons) {
+        trafficLights->addChild(deco.macTrafficLights ? makeMacButton(btn) : makeGtkButton(btn));
+      }
+    }
+    for (const auto& btn : deco.rightButtons) {
+      actions->addChild(deco.macTrafficLights ? makeMacButton(btn) : makeGtkButton(btn));
+    }
+  }
   auto strip = ui::row(
       {.out = &host.strip,
        .align = FlexAlign::Center,
@@ -2649,4 +2708,66 @@ void WorkspaceApplication::prepare(Host& host, bool layout) {
     return m_pages.at(tab)->dimsWindow();
   }));
   host.dialogBackdrop->arrange(renderer, {0, 0, width, height});
+  static bool screenshotScheduled = false;
+  if (!screenshotScheduled) {
+    if (const char* outPath = std::getenv("LUCIOLE_SCREENSHOT"); outPath != nullptr && outPath[0] != '\0') {
+      screenshotScheduled = true;
+      struct ShotCtx {
+        WorkspaceApplication* app;
+        Host* host;
+        std::string path;
+        std::string openMenu;
+        int ticks;
+      };
+      const char* menuEnv = std::getenv("LUCIOLE_SCREENSHOT_MENU");
+      auto* ctx = new ShotCtx{this, &host, std::string(outPath), menuEnv ? std::string(menuEnv) : "", 0};
+      g_timeout_add(
+          450,
+          [](gpointer data) -> gboolean {
+            auto* s = static_cast<ShotCtx*>(data);
+            ++s->ticks;
+            if (s->host->closed || !s->host->surface.isRunning()) {
+              delete s;
+              return G_SOURCE_REMOVE;
+            }
+            // Wait ~1.8s (4 ticks) so async folder previews & thumbnails finish settling.
+            if (s->ticks < 4) {
+              s->host->surface.requestUpdate();
+              return G_SOURCE_CONTINUE;
+            }
+            if (s->app->m_renderer.makeCurrent(s->host->surface.renderTarget())) {
+              GLint vp[4]{};
+              glGetIntegerv(GL_VIEWPORT, vp);
+              const int w = vp[2];
+              const int h = vp[3];
+              if (w > 0 && h > 0) {
+                std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * h * 4);
+                glReadPixels(vp[0], vp[1], w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+                cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+                const int stride = cairo_image_surface_get_stride(surf);
+                unsigned char* dst = cairo_image_surface_get_data(surf);
+                for (int y = 0; y < h; ++y) {
+                  const auto* srcRow = rgba.data() + static_cast<std::size_t>(h - 1 - y) * w * 4;
+                  auto* dstRow = reinterpret_cast<std::uint32_t*>(dst + y * stride);
+                  for (int x = 0; x < w; ++x) {
+                    const std::uint32_t r = srcRow[x * 4 + 0];
+                    const std::uint32_t g = srcRow[x * 4 + 1];
+                    const std::uint32_t b = srcRow[x * 4 + 2];
+                    const std::uint32_t a = srcRow[x * 4 + 3];
+                    dstRow[x] = (a << 24U) | (r << 16U) | (g << 8U) | b;
+                  }
+                }
+                cairo_surface_mark_dirty(surf);
+                cairo_surface_write_to_png(surf, s->path.c_str());
+                cairo_surface_destroy(surf);
+              }
+            }
+            g_stopRequested = 1;
+            delete s;
+            return G_SOURCE_REMOVE;
+          },
+          ctx
+      );
+    }
+  }
 }

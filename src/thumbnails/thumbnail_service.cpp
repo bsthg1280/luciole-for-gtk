@@ -106,8 +106,27 @@ namespace {
         || ext == ".gif" || ext == ".tif" || ext == ".tiff" || ext == ".heic" || ext == ".heif";
   }
 
-  bool isCacheLookupExt(std::string_view ext) {
-    return ext == ".pdf" || ext == ".mp4" || ext == ".mkv" || ext == ".mov" || ext == ".webm" || ext == ".avi";
+  luciole::FolderPreviewItemKind classifyExtension(std::string_view ext) {
+    using K = luciole::FolderPreviewItemKind;
+    if (ext == ".svg" || isRasterImageExt(ext)) return K::Image;
+    if (ext == ".mp4" || ext == ".mkv" || ext == ".mov" || ext == ".webm" || ext == ".avi" || ext == ".m4v")
+      return K::Video;
+    if (ext == ".pdf") return K::Pdf;
+    if (ext == ".doc" || ext == ".docx" || ext == ".odt" || ext == ".rtf") return K::Word;
+    if (ext == ".xls" || ext == ".xlsx" || ext == ".ods" || ext == ".csv" || ext == ".tsv") return K::Sheet;
+    if (ext == ".ppt" || ext == ".pptx" || ext == ".odp") return K::Slide;
+    if (ext == ".cpp" || ext == ".c" || ext == ".h" || ext == ".hpp" || ext == ".py" || ext == ".js" || ext == ".ts"
+        || ext == ".tsx" || ext == ".jsx" || ext == ".rs" || ext == ".go" || ext == ".java" || ext == ".json"
+        || ext == ".toml" || ext == ".yaml" || ext == ".yml" || ext == ".sh" || ext == ".md" || ext == ".html"
+        || ext == ".css" || ext == ".xml" || ext == ".sql" || ext == ".txt")
+      return K::Code;
+    if (ext == ".mp3" || ext == ".flac" || ext == ".ogg" || ext == ".wav" || ext == ".m4a" || ext == ".opus"
+        || ext == ".aac")
+      return K::Audio;
+    if (ext == ".zip" || ext == ".7z" || ext == ".tar" || ext == ".gz" || ext == ".xz" || ext == ".bz2" || ext == ".rar"
+        || ext == ".zst")
+      return K::Archive;
+    return K::Document;
   }
 
   LoadResult loadFolderPreview(
@@ -145,14 +164,14 @@ namespace {
 
     FolderPreviewInput input;
     struct Candidate {
+      FolderPreviewItemKind kind = FolderPreviewItemKind::Document;
       std::string path;
       std::string ext;
       std::uint64_t mtime = 0;
       std::uint64_t size = 0;
-      int priority = 0; // 2 = raster/svg, 1 = cached pdf/video
     };
     std::vector<Candidate> candidates;
-    constexpr int kMaxScanEntries = 48;
+    constexpr int kMaxScanEntries = 64;
     constexpr std::uint64_t kMaxInlineImageBytes = 16U * 1024U * 1024U;
 
     int scanned = 0;
@@ -174,68 +193,90 @@ namespace {
       ++input.totalItems;
       if (S_ISDIR(st.st_mode)) {
         ++input.subfolderCount;
+        candidates.push_back({.kind = FolderPreviewItemKind::Subfolder, .path = fullPath});
         continue;
       }
       if (!S_ISREG(st.st_mode)) {
         continue;
       }
       const std::string ext = lowerExtension(name);
-      if (ext == ".svg" || isRasterImageExt(ext)) {
-        if (st.st_size > 0 && static_cast<std::uint64_t>(st.st_size) <= kMaxInlineImageBytes) {
-          candidates.push_back(
-              {.path = fullPath,
-               .ext = ext,
-               .mtime = static_cast<std::uint64_t>(st.st_mtim.tv_sec),
-               .size = static_cast<std::uint64_t>(st.st_size),
-               .priority = 2}
-          );
-        }
-      } else if (isCacheLookupExt(ext)) {
-        candidates.push_back(
-            {.path = fullPath,
-             .ext = ext,
-             .mtime = static_cast<std::uint64_t>(st.st_mtim.tv_sec),
-             .size = static_cast<std::uint64_t>(st.st_size),
-             .priority = 1}
-        );
-        ++input.documentCount;
-      } else {
-        ++input.documentCount;
+      const auto kind = classifyExtension(ext);
+      if (kind == FolderPreviewItemKind::Image
+          && (st.st_size <= 0 || static_cast<std::uint64_t>(st.st_size) > kMaxInlineImageBytes)) {
+        continue;
       }
+      candidates.push_back(
+          {.kind = kind,
+           .path = fullPath,
+           .ext = ext,
+           .mtime = static_cast<std::uint64_t>(st.st_mtim.tv_sec),
+           .size = static_cast<std::uint64_t>(st.st_size)}
+      );
     }
 
     if (g_cancellable_is_cancelled(cancel)) {
       return result;
     }
 
-    std::ranges::stable_sort(candidates, [](const Candidate& a, const Candidate& b) {
-      return a.priority > b.priority;
-    });
-
-    ThumbnailStore store;
-    const int childSide = std::clamp(side / 2, 64, 128);
-    for (const auto& c : candidates) {
-      if (input.previews.size() >= 2 || g_cancellable_is_cancelled(cancel)) {
+    // 2-pass diversity picker: prefer 1 representative per file type first (up to 4),
+    // then fill any remaining slots with extra images/videos/files.
+    constexpr std::array<FolderPreviewItemKind, 11> kKindOrder{
+        FolderPreviewItemKind::Image, FolderPreviewItemKind::Video,   FolderPreviewItemKind::Pdf,
+        FolderPreviewItemKind::Word,  FolderPreviewItemKind::Sheet,   FolderPreviewItemKind::Slide,
+        FolderPreviewItemKind::Code,  FolderPreviewItemKind::Audio,   FolderPreviewItemKind::Archive,
+        FolderPreviewItemKind::Subfolder, FolderPreviewItemKind::Document,
+    };
+    std::vector<std::size_t> picked;
+    std::vector<bool> used(candidates.size(), false);
+    for (const auto kind : kKindOrder) {
+      if (picked.size() >= 4) {
         break;
       }
-      if (c.priority == 1) {
+      for (std::size_t i = 0; i < candidates.size(); ++i) {
+        if (!used[i] && candidates[i].kind == kind) {
+          used[i] = true;
+          picked.push_back(i);
+          break;
+        }
+      }
+    }
+    for (const auto kind : kKindOrder) {
+      if (picked.size() >= 4) {
+        break;
+      }
+      for (std::size_t i = 0; i < candidates.size() && picked.size() < 4; ++i) {
+        if (!used[i] && candidates[i].kind == kind) {
+          used[i] = true;
+          picked.push_back(i);
+        }
+      }
+    }
+
+    ThumbnailStore store;
+    const int childSide = std::clamp(side / 2, 48, 112);
+    for (const std::size_t idx : picked) {
+      if (g_cancellable_is_cancelled(cancel)) {
+        break;
+      }
+      const auto& c = candidates[idx];
+      FolderPreviewItem item{.kind = c.kind, .image = std::nullopt};
+      if (c.kind == FolderPreviewItemKind::Image) {
+        if (c.ext == ".svg") {
+          if (auto svg = rasterizeSvg(c.path, childSide, false)) {
+            item.image = std::move(*svg);
+          }
+        } else if (auto bytes = readEncodedImageFile(c.path)) {
+          if (auto img = decodeRasterImage(*bytes, childSide, 4096ULL * 4096ULL, cancel)) {
+            item.image = std::move(*img);
+          }
+        }
+      } else if (c.kind == FolderPreviewItemKind::Video || c.kind == FolderPreviewItemKind::Pdf) {
         const auto childUri = Location::fromPath(c.path).uri();
         if (auto cached = store.read(childUri, side, c.mtime, c.size, {}, true)) {
-          input.previews.push_back(std::move(cached->image));
-        }
-        continue;
-      }
-      if (c.ext == ".svg") {
-        if (auto svg = rasterizeSvg(c.path, childSide, false)) {
-          input.previews.push_back(std::move(*svg));
-        }
-        continue;
-      }
-      if (auto bytes = readEncodedImageFile(c.path)) {
-        if (auto img = decodeRasterImage(*bytes, childSide, 4096ULL * 4096ULL, cancel)) {
-          input.previews.push_back(std::move(*img));
+          item.image = std::move(cached->image);
         }
       }
+      input.items.push_back(std::move(item));
     }
 
     if (g_cancellable_is_cancelled(cancel)) {
@@ -722,7 +763,7 @@ struct luciole::ThumbnailService::State : std::enable_shared_from_this<State> {
               const auto identity = source.identity();
               loaded->loaded.image.sourceKey = "file:" + source.location().uri();
               loaded->loaded.image.revision =
-                  nlohmann::json::array({source.type == FileType::Directory ? "folder-preview-v1" : "pixbuf-media-v1",
+                  nlohmann::json::array({source.type == FileType::Directory ? "folder-preview-v2" : "pixbuf-media-v1",
                                          source.etag().value_or(""),
                                          source.modifiedSeconds.value_or(0), source.size.value_or(0),
                                          revisionText(source.contentRevision), identity ? identity->filesystem : "",
