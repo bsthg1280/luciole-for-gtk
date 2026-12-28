@@ -46,11 +46,48 @@ Upstream [noctalia-dev/luciole](https://github.com/noctalia-dev/luciole) is buil
 
 ## Build & Installation
 
-### Dependencies (Arch / Manjaro)
+### Dependencies
+
+#### Arch / Manjaro
 ```bash
 sudo pacman -S --needed --asdeps meson ninja nlohmann-json stb wayland-protocols
 ```
 Runtime dependencies: `cairo`, `curl`, `dconf`, `fontconfig`, `freetype2`, `gdk-pixbuf2`, `glib2`, `gsettings-desktop-schemas`, `gvfs`, `harfbuzz`, `libarchive`, `libglvnd`, `libpng`, `librsvg`, `libxkbcommon`, `libxml2`, `pango`, `tomlplusplus`, `wayland`, `xz`.
+
+#### Debian / Ubuntu
+> Requires a C++23-capable compiler (`g++ >= 13`, e.g., **Ubuntu 24.04+** or **Debian 13 / Trixie**).
+
+```bash
+sudo apt update
+sudo apt install -y \
+  git g++ meson ninja-build pkg-config \
+  wayland-protocols libwayland-dev libwayland-egl-backend-dev \
+  libxkbcommon-dev libegl-dev libgles-dev \
+  libcairo2-dev libfontconfig1-dev libfreetype-dev libharfbuzz-dev libpango1.0-dev \
+  libglib2.0-dev libgdk-pixbuf-2.0-dev librsvg2-dev libpng-dev \
+  libxml2-dev libcurl4-openssl-dev libarchive-dev liblzma-dev libacl1-dev \
+  nlohmann-json3-dev libtomlplusplus-dev libstb-dev
+```
+Optional runtime packages for thumbnails & network locations:
+```bash
+sudo apt install -y gvfs gvfs-backends ffmpeg ffmpegthumbnailer poppler-utils bubblewrap 7zip
+```
+
+#### Fedora
+```bash
+sudo dnf install -y \
+  git gcc-c++ meson ninja-build pkgconf-pkg-config \
+  wayland-protocols-devel wayland-devel libxkbcommon-devel \
+  mesa-libEGL-devel mesa-libGLES-devel \
+  cairo-devel fontconfig-devel freetype-devel harfbuzz-devel pango-devel \
+  glib2-devel gdk-pixbuf2-devel librsvg2-devel libpng-devel \
+  libxml2-devel libcurl-devel libarchive-devel xz-devel libacl-devel \
+  json-devel tomlplusplus-devel stb_image_resize2-devel
+```
+Optional runtime packages for thumbnails & network locations:
+```bash
+sudo dnf install -y gvfs gvfs-smb gvfs-mtp gvfs-afc gvfs-nfs ffmpeg poppler-utils bubblewrap p7zip
+```
 
 ### Compile & Install
 ```bash
@@ -59,6 +96,11 @@ cd luciole-for-gtk
 meson setup build-release --prefix=/usr --buildtype=release -Db_ndebug=true -Dtests=disabled -Dbuild_revision="$(git rev-parse --short=9 HEAD)"
 meson compile -C build-release
 sudo meson install -C build-release
+```
+
+*(Optional)* Set **Luciole for GTK** as your default file manager:
+```bash
+xdg-mime default dev.noctalia.luciole.desktop inode/directory
 ```
 
 ### Configuration
