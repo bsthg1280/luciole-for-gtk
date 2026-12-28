@@ -87,16 +87,61 @@ namespace {
     ~ScopedFlag() { value = previous; }
   };
 
+  constexpr float kTrafficLightSize = 16.0F;
+  constexpr float kTrafficLightGap = 9.0F;
+  constexpr float kTrafficLightGlyphSize = 10.0F;
+
+  Button::ButtonPalette trafficLightPalette(
+      std::uint32_t fillHex, std::uint32_t hoverHex, std::uint32_t pressHex, std::uint32_t iconHex,
+      std::uint32_t borderHex
+  ) {
+    const auto border = ColorSpec{.role = std::nullopt, .fixed = rgbHex(borderHex), .alpha = 0.25F};
+    const auto icon = ColorSpec{.role = std::nullopt, .fixed = rgbHex(iconHex), .alpha = 0.85F};
+    Button::ButtonPalette palette;
+    palette.borderWidth = 1.0F;
+    palette.normal = Button::ButtonStateColors{
+        .bg = ColorSpec{.role = std::nullopt, .fixed = rgbHex(fillHex), .alpha = 1.0F},
+        .border = border,
+        .label = clearColorSpec(),
+    };
+    palette.hover = Button::ButtonStateColors{
+        .bg = ColorSpec{.role = std::nullopt, .fixed = rgbHex(hoverHex), .alpha = 1.0F},
+        .border = border,
+        .label = icon,
+    };
+    palette.pressed = Button::ButtonStateColors{
+        .bg = ColorSpec{.role = std::nullopt, .fixed = rgbHex(pressHex), .alpha = 1.0F},
+        .border = border,
+        .label = icon,
+    };
+    palette.disabled = Button::ButtonStateColors{
+        .bg = ColorSpec{.role = std::nullopt, .fixed = rgbHex(0x6e6e6e), .alpha = 0.65F},
+        .border = clearColorSpec(),
+        .label = clearColorSpec(),
+    };
+    return palette;
+  }
+
   Button::ButtonPalette tabPalette(bool inactive) {
     auto palette = Button::defaultPalette(ButtonVariant::Ghost);
-    palette.hover.bg = colorSpecFromRole(ColorRole::SurfaceContainerHigh);
+    palette.borderWidth = 1.0F;
+    palette.hover.bg = colorSpecFromRole(ColorRole::SurfaceContainerHigh, 0.55F);
+    palette.hover.border = ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.14F};
     palette.hover.label = colorSpecFromRole(ColorRole::OnSurface);
-    palette.pressed.bg = colorSpecFromRole(ColorRole::SurfaceContainerHighest);
+    palette.pressed.bg = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.65F);
+    palette.pressed.border = ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.20F};
     palette.pressed.label = colorSpecFromRole(ColorRole::OnSurface);
     if (inactive) {
-      const auto fill = colorSpecFromRole(ColorRole::PrimaryContainer);
       palette.selected = Button::ButtonStateColors{
-          .bg = fill, .border = fill, .label = colorSpecFromRole(ColorRole::OnPrimaryContainer)
+          .bg = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.48F),
+          .border = ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.14F},
+          .label = colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      };
+    } else {
+      palette.selected = Button::ButtonStateColors{
+          .bg = colorSpecFromRole(ColorRole::Primary, 0.48F),
+          .border = ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.28F},
+          .label = colorSpecFromRole(ColorRole::OnPrimary)
       };
     }
     return palette;
@@ -1853,6 +1898,11 @@ bool WorkspaceApplication::stripPointer(Host& host, const PointerEvent& event, f
       && event.type == PointerEvent::Type::Button
       && event.pressed
       && (event.button == BTN_LEFT || event.button == BTN_RIGHT)) {
+    if (host.trafficLights) {
+      for (const auto& node : host.trafficLights->children()) {
+        child |= node->visible() && node->containsScenePoint(x, y);
+      }
+    }
     for (const auto& node : host.stripActions->children()) {
       child |= node->visible() && node->containsScenePoint(x, y);
     }
@@ -2065,6 +2115,7 @@ void WorkspaceApplication::rebuildBar(Host& host, TabBar& bar, const luciole::Ta
              Style::closeButtonsEnabled() ? (Style::controlHeightSm - kTabCloseSize) / 2.0F : Style::spaceMd,
          .paddingLeft = Style::spaceMd,
          .gap = Style::spaceXs,
+         .radius = Style::controlHeightSm * 0.5F,
          .onClick = [this, windowId, id] { select(windowId, id); },
          .configure =
              [](Button& button) {
@@ -2133,8 +2184,54 @@ void WorkspaceApplication::rebuildStrip(Host& host, const luciole::TabWindow& wi
   host.refreshStrip = false;
   if (host.strip) {
     auto removed = host.root->removeChild(host.strip);
+    host.trafficLights = nullptr;
   }
   const auto windowId = host.id;
+  std::unique_ptr<Flex> trafficLights;
+  if (decorated) {
+    trafficLights = ui::row(
+        {.out = &host.trafficLights, .align = FlexAlign::Center, .gap = kTrafficLightGap},
+        ui::button(
+            {.glyph = "x",
+             .glyphSize = kTrafficLightGlyphSize,
+             .controlHeight = kTrafficLightSize,
+             .variant = ButtonVariant::Ghost,
+             .customPalette = trafficLightPalette(0xff5f57, 0xff453a, 0xd93c34, 0x4d0000, 0x000000),
+             .tooltip = luciole::shortcutTooltip(i18n::tr("app.window.close"), luciole::KeybindCommand::CloseWindow),
+             .minWidth = kTrafficLightSize,
+             .maxWidth = kTrafficLightSize,
+             .padding = 0.0F,
+             .radius = kTrafficLightSize * 0.5F,
+             .onClick = [&host] { host.surface.close(); }}
+        ),
+        ui::button(
+            {.glyph = "minus",
+             .glyphSize = kTrafficLightGlyphSize,
+             .controlHeight = kTrafficLightSize,
+             .variant = ButtonVariant::Ghost,
+             .customPalette = trafficLightPalette(0xfebc2e, 0xf5a623, 0xd4941e, 0x5a3d00, 0x000000),
+             .tooltip = i18n::tr("app.window.minimize"),
+             .minWidth = kTrafficLightSize,
+             .maxWidth = kTrafficLightSize,
+             .padding = 0.0F,
+             .radius = kTrafficLightSize * 0.5F,
+             .onClick = [&host] { host.surface.minimize(); }}
+        ),
+        ui::button(
+            {.glyph = "plus",
+             .glyphSize = kTrafficLightGlyphSize,
+             .controlHeight = kTrafficLightSize,
+             .variant = ButtonVariant::Ghost,
+             .customPalette = trafficLightPalette(0x28c840, 0x1fb436, 0x18982c, 0x004d0c, 0x000000),
+             .tooltip = i18n::tr("app.window.toggle-maximized"),
+             .minWidth = kTrafficLightSize,
+             .maxWidth = kTrafficLightSize,
+             .padding = 0.0F,
+             .radius = kTrafficLightSize * 0.5F,
+             .onClick = [&host] { host.surface.toggleMaximized(); }}
+        )
+    );
+  }
   auto actions = ui::row(
       {.out = &host.stripActions, .align = FlexAlign::Center, .gap = Style::spaceXs},
       ui::button(
@@ -2150,48 +2247,21 @@ void WorkspaceApplication::rebuildStrip(Host& host, const luciole::TabWindow& wi
            }}
       )
   );
-  if (decorated) {
-    actions->addChild(
-        ui::button(
-            {.glyph = "minus",
-             .glyphSize = Style::baseGlyphSize,
-             .controlHeight = Style::controlHeightSm,
-             .variant = ButtonVariant::Ghost,
-             .tooltip = i18n::tr("app.window.minimize"),
-             .onClick = [&host] { host.surface.minimize(); }}
-        )
-    );
-    actions->addChild(
-        ui::button(
-            {.glyph = "square",
-             .glyphSize = Style::baseGlyphSize,
-             .controlHeight = Style::controlHeightSm,
-             .variant = ButtonVariant::Ghost,
-             .tooltip = i18n::tr("app.window.toggle-maximized"),
-             .onClick = [&host] { host.surface.toggleMaximized(); }}
-        )
-    );
-    actions->addChild(
-        ui::button(
-            {.glyph = "x",
-             .glyphSize = Style::baseGlyphSize,
-             .controlHeight = Style::controlHeightSm,
-             .variant = ButtonVariant::Ghost,
-             .tooltip = luciole::shortcutTooltip(i18n::tr("app.window.close"), luciole::KeybindCommand::CloseWindow),
-             .onClick = [&host] { host.surface.close(); }}
-        )
-    );
-  }
   auto strip = ui::row(
       {.out = &host.strip,
        .align = FlexAlign::Center,
-       .paddingH = kWorkspaceInset,
+       .paddingH = decorated ? 14.0F : kWorkspaceInset,
        .height = kTabStripHeight,
-       .participatesInLayout = false},
-      std::move(actions)
+       .participatesInLayout = false}
   );
+  if (trafficLights) {
+    strip->addChild(std::move(trafficLights));
+    strip->setJustify(FlexJustify::SpaceBetween);
+  } else {
+    strip->setJustify(FlexJustify::End);
+  }
+  strip->addChild(std::move(actions));
   host.splitButton->setVisible(paneTabs || host.bars[0].scroll);
-  strip->setJustify(FlexJustify::End);
   strip->setVisible(host.stripVisible);
   strip->setZIndex(50);
   host.root->addChild(std::move(strip));
@@ -2212,12 +2282,16 @@ void WorkspaceApplication::layoutBars(Host& host, Renderer& renderer, const luci
       bounds = m_pages.at(pane.selected)->paneTabBounds();
     } else {
       const auto actions = host.stripActions->width();
-      const auto room = width - 2 * kWorkspaceInset - Style::spaceXs - actions;
+      const auto traffic = host.trafficLights ? host.trafficLights->width() + Style::spaceMd : 0.0F;
+      const auto padH = host.trafficLights ? 14.0F : kWorkspaceInset;
+      const auto startX = padH + traffic;
+      const auto room = std::max(0.0F, width - startX - padH - Style::spaceXs - actions);
       // Mirror the trailing buttons while the tabs fit centered, then give them the spare room.
+      const float mirror = std::max(0.0F, (actions + Style::spaceXs) - traffic);
       const float lead = m_defaults.centerTabs
-          ? std::clamp(room - bar.scroll->content()->measure(renderer, {}).width, 0.0F, actions + Style::spaceXs)
+          ? std::clamp(room - bar.scroll->content()->measure(renderer, {}).width, 0.0F, mirror)
           : 0.0F;
-      bounds = {kWorkspaceInset + lead, 0, room - lead, kTabStripHeight};
+      bounds = {startX + lead, 0, room - lead, kTabStripHeight};
     }
     for (const auto& [tab, button] : bar.buttons) {
       const bool selected = tab == pane.selected
@@ -2427,6 +2501,18 @@ void WorkspaceApplication::prepare(Host& host, bool layout) {
         colorSpecFromRole(ColorRole::SurfaceContainerLow, static_cast<float>(host.backgroundOpacity))
     );
   }
+  const bool roundedWindow = !host.surface.serverDecorated() && !host.surface.maximized() && !host.surface.fullscreen();
+  host.background->setClipChildren(roundedWindow);
+  if (roundedWindow) {
+    host.background->setStyleRadius(22.0F);
+    host.background->setGlassIntensity(0.85F);
+    host.background->setBorder(ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.16F}, 1.0F);
+    host.surface.setOpaque(false);
+  } else {
+    host.background->setGlassIntensity(0.0F);
+    host.background->setRadius(0.0F);
+    host.background->clearBorder();
+  }
   if (host.pendingFooter) {
     host.root->addChild(std::move(host.pendingFooter));
   }
@@ -2526,7 +2612,10 @@ void WorkspaceApplication::prepare(Host& host, bool layout) {
   for (auto tab : visible) {
     m_pages.at(tab)->setPreviewBounds(
         tab == window.active && previewWidth > 0
-            ? std::optional(LayoutRect{right - previewWidth, top, previewWidth, bodyHeight})
+            ? std::optional(
+                  LayoutRect{right - previewWidth + 4.0F, top, std::max(1.0F, previewWidth - 12.0F),
+                             std::max(1.0F, bodyHeight - 8.0F)}
+              )
             : std::nullopt
     );
   }

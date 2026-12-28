@@ -406,6 +406,22 @@ void luciole::PreviewService::show(
         state.view.status = PreviewStatus::Unavailable;
       }
     }
+  } else if (entry->type == luciole::FileType::Directory
+             && !entry->symlink
+             && options.folderPreviews
+             && entry->location().isNative()
+             && luciole::entryAccess(*entry).read != false) {
+    state.view.status = PreviewStatus::Loading;
+    if (prepared && prepared->pixels) {
+      state.view.image = std::move(prepared);
+      state.view.status = PreviewStatus::Ready;
+    }
+    const int folderSide = std::clamp(pixels, 192, 256);
+    state.pendingImage = state.thumbnails.request(*entry, folderSide, true, ThumbnailPurpose::Thumbnail);
+    state.imageChanged();
+    if (!state.pendingImage && !state.view.image) {
+      state.view.status = PreviewStatus::Unavailable;
+    }
   }
   state.notify();
 }

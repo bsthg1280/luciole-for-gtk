@@ -208,8 +208,11 @@ void luciole::FileIcon::updateArtwork(const std::shared_ptr<const FileIconImage>
 
   if (!sameItem || asset->pixels != m_requestedPixels) {
     m_pendingTexture.reset();
-    m_requestedCheckerboard =
-        m_checkerboardEnabled && asset == m_thumbnail && !asset->symbolic && asset->hasTransparency;
+    m_requestedCheckerboard = m_checkerboardEnabled
+        && asset == m_thumbnail
+        && !asset->symbolic
+        && asset->hasTransparency
+        && (!m_thumbnailSource || m_thumbnailSource->type != luciole::FileType::Directory);
 
     const PreparedTextureRequest request{
         .source = asset->sourceKey, .revision = asset->revision, .mipmap = m_previewHeight > 0
@@ -317,9 +320,14 @@ void luciole::FileIcon::doLayout(Renderer& renderer) {
     return;
   }
   const int pixels = static_cast<int>(std::ceil(m_size * renderer.renderScale()));
+  const bool isFolderPreview = m_thumbnails
+      && m_thumbnailSource
+      && m_thumbnailSource->type == luciole::FileType::Directory
+      && m_thumbnails->options().folderPreviews
+      && pixels >= 32;
   if (m_thumbnails
       && m_thumbnailSource
-      && m_thumbnailSource->type == luciole::FileType::Regular
+      && (m_thumbnailSource->type == luciole::FileType::Regular || isFolderPreview)
       && !m_thumbnailSource->symlink
       && m_thumbnailSource->modifiedSeconds
       && (pixels != m_thumbnailPixels || !m_thumbnails->touch(m_thumbnail, true))) {

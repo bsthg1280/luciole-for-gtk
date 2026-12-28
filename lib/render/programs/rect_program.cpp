@@ -52,6 +52,7 @@ uniform float u_softness;
 uniform int u_no_aa;
 uniform int u_invert_fill;
 uniform float u_border_width;
+uniform float u_glass_intensity;
 uniform int u_outer_shadow;
 uniform vec2 u_shadow_cutout_offset;
 uniform int u_shadow_exclusion;
@@ -350,46 +351,57 @@ void main() {
         fill_base = gradient_fill(gradient_pos);
     }
 
+    float sheen = (!shadow && u_glass_intensity > 0.001) ? exp(-uv.y * 4.5) * 0.11 * u_glass_intensity : 0.0;
+    if (sheen > 0.0) {
+        fill_base.rgb = mix(fill_base.rgb, vec3(1.0), sheen);
+        fill_base.a = clamp(fill_base.a + sheen * 0.35, 0.0, 1.0);
+    }
+
+    vec3 base_rgb;
+    float base_a;
     if (!border) {
-        float out_alpha = fill_base.a * outer_coverage;
-        if (out_alpha <= 0.0) {
-            discard;
+        base_a = fill_base.a * outer_coverage;
+        base_rgb = fill_base.rgb * base_a;
+    } else {
+        float inner_distance = any_concave ? outer_distance + u_border_width : second_distance;
+        float inner_coverage = coverage_for(inner_distance);
+
+        if (fill_base.a <= 0.0) {
+            float ring_coverage = outer_coverage * (1.0 - inner_coverage);
+            base_a = u_border_color.a * ring_coverage;
+            base_rgb = u_border_color.rgb * base_a;
+        } else {
+            // Fill and border occupy disjoint regions: the fill lives where
+            // inner_coverage == 1, the border ring lives where inner_coverage == 0.
+            // Mix between them so a translucent fill never sits on top of a
+            // full-area border backplane (which would mask its opacity).
+            vec3 border_pm = u_border_color.rgb * u_border_color.a;
+            vec3 fill_pm = fill_base.rgb * fill_base.a;
+
+            vec3 interior_rgb = mix(border_pm, fill_pm, inner_coverage);
+            float interior_a = mix(u_border_color.a, fill_base.a, inner_coverage);
+
+            base_a = interior_a * outer_coverage;
+            base_rgb = interior_rgb * outer_coverage;
         }
-        gl_FragColor = vec4(fill_base.rgb * out_alpha, out_alpha);
-        return;
     }
 
-    float inner_distance = any_concave ? outer_distance + u_border_width : second_distance;
-    float inner_coverage = coverage_for(inner_distance);
-
-    if (fill_base.a <= 0.0) {
-        float ring_coverage = outer_coverage * (1.0 - inner_coverage);
-        float out_alpha = u_border_color.a * ring_coverage;
-        if (out_alpha <= 0.0) {
-            discard;
-        }
-        gl_FragColor = vec4(u_border_color.rgb * out_alpha, out_alpha);
-        return;
+    if (u_glass_intensity > 0.001) {
+        float rim_mask = smoothstep(-2.0, -0.35, outer_distance) * outer_coverage;
+        float top_spec = pow(clamp(1.0 - uv.y, 0.0, 1.0), 1.6) * (0.65 + 0.35 * (1.0 - uv.x));
+        float bottom_spec = pow(clamp(uv.y, 0.0, 1.0), 2.2) * (0.20 + 0.35 * uv.x);
+        float rim_strength = (0.14 + 0.52 * top_spec + 0.24 * bottom_spec) * u_glass_intensity;
+        float rim_a = clamp(rim_mask * rim_strength, 0.0, 0.85);
+        base_rgb = vec3(1.0) * rim_a + base_rgb * (1.0 - rim_a);
+        base_a = rim_a + base_a * (1.0 - rim_a);
     }
 
-    // Fill and border occupy disjoint regions: the fill lives where
-    // inner_coverage == 1, the border ring lives where inner_coverage == 0.
-    // Mix between them so a translucent fill never sits on top of a
-    // full-area border backplane (which would mask its opacity).
-    vec3 border_pm = u_border_color.rgb * u_border_color.a;
-    vec3 fill_pm = fill_base.rgb * fill_base.a;
-
-    vec3 interior_rgb = mix(border_pm, fill_pm, inner_coverage);
-    float interior_a = mix(u_border_color.a, fill_base.a, inner_coverage);
-
-    // Apply outer shape mask
-    float out_alpha = interior_a * outer_coverage;
-    if (out_alpha <= 0.0) {
+    if (base_a <= 0.0) {
         discard;
     }
 
     // Output premultiplied alpha
-    gl_FragColor = vec4(interior_rgb * outer_coverage, out_alpha);
+    gl_FragColor = vec4(base_rgb, base_a);
 }
 )";
 
@@ -422,6 +434,7 @@ void RectProgram::ensureInitialized() {
   m_noAaLocation = glGetUniformLocation(m_program.id(), "u_no_aa");
   m_invertFillLocation = glGetUniformLocation(m_program.id(), "u_invert_fill");
   m_borderWidthLocation = glGetUniformLocation(m_program.id(), "u_border_width");
+  m_glassIntensityLocation = glGetUniformLocation(m_program.id(), "u_glass_intensity");
   m_outerShadowLocation = glGetUniformLocation(m_program.id(), "u_outer_shadow");
   m_shadowCutoutOffsetLocation = glGetUniformLocation(m_program.id(), "u_shadow_cutout_offset");
   m_shadowExclusionLocation = glGetUniformLocation(m_program.id(), "u_shadow_exclusion");
@@ -453,6 +466,7 @@ void RectProgram::ensureInitialized() {
       || m_cornerShapesLocation < 0
       || m_logicalInsetLocation < 0
       || m_borderWidthLocation < 0
+      || m_glassIntensityLocation < 0
       || m_outerShadowLocation < 0
       || m_shadowCutoutOffsetLocation < 0
       || m_shadowExclusionLocation < 0
@@ -489,6 +503,7 @@ void RectProgram::destroy() {
   m_noAaLocation = -1;
   m_invertFillLocation = -1;
   m_borderWidthLocation = -1;
+  m_glassIntensityLocation = -1;
   m_outerShadowLocation = -1;
   m_shadowCutoutOffsetLocation = -1;
   m_shadowExclusionLocation = -1;
@@ -561,6 +576,7 @@ void RectProgram::draw(
   glUniform1i(m_noAaLocation, style.noAa ? 1 : 0);
   glUniform1i(m_invertFillLocation, style.invertFill ? 1 : 0);
   glUniform1f(m_borderWidthLocation, style.borderWidth);
+  glUniform1f(m_glassIntensityLocation, style.glassIntensity);
   glUniform1i(m_outerShadowLocation, style.outerShadow ? 1 : 0);
   glUniform2f(m_shadowCutoutOffsetLocation, style.shadowCutoutOffsetX, style.shadowCutoutOffsetY);
   glUniform1i(m_shadowExclusionLocation, style.shadowExclusion ? 1 : 0);

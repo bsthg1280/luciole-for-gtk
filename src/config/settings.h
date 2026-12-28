@@ -255,6 +255,7 @@ namespace luciole {
     ThumbnailPolicy,
     ThumbnailMaxFileMib,
     ThumbnailCacheMib,
+    FolderPreviews,
     TerminalCommand,
     Keybinds,
     Count
@@ -425,6 +426,7 @@ namespace luciole {
     static constexpr PreferenceKey<luciole::ThumbnailPolicy> ThumbnailPolicy{Id::ThumbnailPolicy};
     static constexpr PreferenceKey<int> ThumbnailMaxFileMib{Id::ThumbnailMaxFileMib};
     static constexpr PreferenceKey<int> ThumbnailCacheMib{Id::ThumbnailCacheMib};
+    static constexpr PreferenceKey<bool> FolderPreviews{Id::FolderPreviews};
     static constexpr PreferenceKey<luciole::KeybindConfig> Keybinds{Id::Keybinds};
   };
 

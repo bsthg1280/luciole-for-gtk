@@ -50,7 +50,8 @@ public:
   // Shows `entries` on the popup; activating an entry calls `action` with its id before closing the menu.
   void showContextMenu(
       std::vector<ContextMenuControlEntry> entries, std::function<void(int)> action, LayoutRect anchor,
-      bool alignLeft = false, float preferredWidth = 264.0F
+      bool alignLeft = false, float preferredWidth = 264.0F, std::unique_ptr<Node> header = nullptr,
+      float headerHeight = 0.0F
   );
   void openFileMenu(std::optional<luciole::EntryId> id, float x, float y);
   void openPlaceMenu(const luciole::Bookmark& bookmark, float x, float y);

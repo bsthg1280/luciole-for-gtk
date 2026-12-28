@@ -324,6 +324,7 @@ system_dep = declare_dependency(link_with: system_lib, include_directories: src_
 thumbnails_lib = static_library('luciole-thumbnails',
   files(
     'src/thumbnails/file_icon_cache.cpp',
+    'src/thumbnails/folder_preview.cpp',
     'src/thumbnails/installed_thumbnailers.cpp',
     'src/thumbnails/preview_highlight.cpp',
     'src/thumbnails/preview_service.cpp',
@@ -340,7 +341,7 @@ thumbnails_lib = static_library('luciole-thumbnails',
     'src/thumbnails/thumbnail_worker.cpp',
   ),
   include_directories: src_inc,
-  dependencies: [model_dep, fs_dep, imaging_dep, system_dep, noctalia_ui_dep, libpng, dependency('nlohmann_json')],
+  dependencies: [model_dep, fs_dep, imaging_dep, system_dep, noctalia_ui_dep, libpng, dependency('cairo'), dependency('nlohmann_json')],
 )
 thumbnails_dep = declare_dependency(link_with: thumbnails_lib, include_directories: src_inc,
   dependencies: [model_dep, fs_dep, imaging_dep, noctalia_ui_dep],

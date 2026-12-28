@@ -223,6 +223,12 @@ public:
   // Tallest a context menu popup may be: the height of the window's output, or of the window while that is unknown,
   // less a margin. Popups may extend past the window.
   virtual float popupMaxHeight() const = 0;
+  // View zoom controls exposed to the main menu Zoom Bar.
+  virtual int zoomStep() const = 0;
+  virtual int zoomStepCount() const = 0;
+  virtual int zoomPercent() const = 0;
+  virtual void changeZoomStep(int requested) = 0;
+  virtual void resetZoom() = 0;
 
 protected:
   PageContext() = default;

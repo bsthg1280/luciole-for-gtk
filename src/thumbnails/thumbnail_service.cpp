@@ -5,14 +5,19 @@
 #include "fs/gio_ptr.h"
 #include "fs/native_listing.h"
 #include "fs/posix_fd.h"
+#include "imaging/raster_decoder.h"
+#include "imaging/svg_rasterizer.h"
+#include "thumbnails/folder_preview.h"
 #include "thumbnails/installed_thumbnailers.h"
 #include "thumbnails/thumbnail_codec.h"
 #include "thumbnails/thumbnail_provider.h"
 #include "thumbnails/thumbnail_store.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <deque>
+#include <dirent.h>
 #include <fcntl.h>
 #include <format>
 #include <mutex>
@@ -32,11 +37,13 @@ namespace {
   // Purpose is part of the identity: previews accept no smaller foreign thumbnail and take clean video frames.
   std::string cacheKey(const luciole::DirectoryEntry& source, int side, luciole::ThumbnailPurpose purpose) {
     const auto identity = source.identity();
+    const char* kind = source.type == luciole::FileType::Directory ? "folder"
+        : purpose == luciole::ThumbnailPurpose::Preview            ? "preview"
+                                                                   : "thumbnail";
     return std::format(
         "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}", source.location().uri(), source.etag().value_or(""),
         source.modifiedSeconds.value_or(0), source.size.value_or(0), revisionText(source.contentRevision),
-        identity ? identity->filesystem : "", identity ? identity->file : "", side,
-        purpose == luciole::ThumbnailPurpose::Preview ? "preview" : "thumbnail"
+        identity ? identity->filesystem : "", identity ? identity->file : "", side, kind
     );
   }
 
@@ -83,12 +90,176 @@ namespace {
         || mime.starts_with("audio/")
         || mime == "application/pdf";
   }
+
+  std::string lowerExtension(std::string_view name) {
+    const auto dot = name.rfind('.');
+    if (dot == std::string_view::npos || dot == 0 || dot + 1 >= name.size()) {
+      return {};
+    }
+    std::string ext(name.substr(dot));
+    std::ranges::transform(ext, ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext;
+  }
+
+  bool isRasterImageExt(std::string_view ext) {
+    return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".avif" || ext == ".bmp"
+        || ext == ".gif" || ext == ".tif" || ext == ".tiff" || ext == ".heic" || ext == ".heif";
+  }
+
+  bool isCacheLookupExt(std::string_view ext) {
+    return ext == ".pdf" || ext == ".mp4" || ext == ".mkv" || ext == ".mov" || ext == ".webm" || ext == ".avi";
+  }
+
+  LoadResult loadFolderPreview(
+      const luciole::DirectoryEntry& source, int side, const luciole::ThumbnailOptions& options,
+      const luciole::ThumbnailService::NetworkFilesystemCheck& networkFilesystem, GCancellable* cancel, bool generate
+  ) {
+    using namespace luciole;
+    LoadResult result;
+    const auto location = source.location();
+    const auto native = location.nativePath();
+    if (!native || !options.folderPreviews || g_cancellable_is_cancelled(cancel)) {
+      return result;
+    }
+    if (options.policy == ThumbnailPolicy::Local && networkFilesystem(*native)) {
+      return result;
+    }
+    if (!generate) {
+      result.decodeNeeded = true;
+      return result;
+    }
+
+    struct DirGuard {
+      DIR* dir = nullptr;
+      ~DirGuard() {
+        if (dir != nullptr) {
+          ::closedir(dir);
+        }
+      }
+    };
+
+    DirGuard guard{::opendir(native->c_str())};
+    if (guard.dir == nullptr) {
+      return result;
+    }
+
+    FolderPreviewInput input;
+    struct Candidate {
+      std::string path;
+      std::string ext;
+      std::uint64_t mtime = 0;
+      std::uint64_t size = 0;
+      int priority = 0; // 2 = raster/svg, 1 = cached pdf/video
+    };
+    std::vector<Candidate> candidates;
+    constexpr int kMaxScanEntries = 48;
+    constexpr std::uint64_t kMaxInlineImageBytes = 16U * 1024U * 1024U;
+
+    int scanned = 0;
+    while (scanned < kMaxScanEntries && !g_cancellable_is_cancelled(cancel)) {
+      struct dirent* ent = ::readdir(guard.dir);
+      if (ent == nullptr) {
+        break;
+      }
+      const char* name = ent->d_name;
+      if (name[0] == '.') {
+        continue;
+      }
+      ++scanned;
+      const std::string fullPath = (*native == "/" ? "/" : *native + "/") + name;
+      struct stat st{};
+      if (::lstat(fullPath.c_str(), &st) != 0) {
+        continue;
+      }
+      ++input.totalItems;
+      if (S_ISDIR(st.st_mode)) {
+        ++input.subfolderCount;
+        continue;
+      }
+      if (!S_ISREG(st.st_mode)) {
+        continue;
+      }
+      const std::string ext = lowerExtension(name);
+      if (ext == ".svg" || isRasterImageExt(ext)) {
+        if (st.st_size > 0 && static_cast<std::uint64_t>(st.st_size) <= kMaxInlineImageBytes) {
+          candidates.push_back(
+              {.path = fullPath,
+               .ext = ext,
+               .mtime = static_cast<std::uint64_t>(st.st_mtim.tv_sec),
+               .size = static_cast<std::uint64_t>(st.st_size),
+               .priority = 2}
+          );
+        }
+      } else if (isCacheLookupExt(ext)) {
+        candidates.push_back(
+            {.path = fullPath,
+             .ext = ext,
+             .mtime = static_cast<std::uint64_t>(st.st_mtim.tv_sec),
+             .size = static_cast<std::uint64_t>(st.st_size),
+             .priority = 1}
+        );
+        ++input.documentCount;
+      } else {
+        ++input.documentCount;
+      }
+    }
+
+    if (g_cancellable_is_cancelled(cancel)) {
+      return result;
+    }
+
+    std::ranges::stable_sort(candidates, [](const Candidate& a, const Candidate& b) {
+      return a.priority > b.priority;
+    });
+
+    ThumbnailStore store;
+    const int childSide = std::clamp(side / 2, 64, 128);
+    for (const auto& c : candidates) {
+      if (input.previews.size() >= 2 || g_cancellable_is_cancelled(cancel)) {
+        break;
+      }
+      if (c.priority == 1) {
+        const auto childUri = Location::fromPath(c.path).uri();
+        if (auto cached = store.read(childUri, side, c.mtime, c.size, {}, true)) {
+          input.previews.push_back(std::move(cached->image));
+        }
+        continue;
+      }
+      if (c.ext == ".svg") {
+        if (auto svg = rasterizeSvg(c.path, childSide, false)) {
+          input.previews.push_back(std::move(*svg));
+        }
+        continue;
+      }
+      if (auto bytes = readEncodedImageFile(c.path)) {
+        if (auto img = decodeRasterImage(*bytes, childSide, 4096ULL * 4096ULL, cancel)) {
+          input.previews.push_back(std::move(*img));
+        }
+      }
+    }
+
+    if (g_cancellable_is_cancelled(cancel)) {
+      return result;
+    }
+
+    auto composited = renderFolderPreview(side, input);
+    if (!composited.rgba.empty()) {
+      result.image.hasTransparency = true;
+      result.image.symbolic = false;
+      result.image.pixels = std::make_shared<const LoadedImageFile>(std::move(composited));
+    }
+    return result;
+  }
+
   LoadResult load(
       const luciole::DirectoryEntry& source, int side, const luciole::ThumbnailOptions& options,
       const luciole::ThumbnailService::NetworkFilesystemCheck& networkFilesystem, GCancellable* cancel, bool generate,
       luciole::ThumbnailPurpose purpose, const luciole::InstalledThumbnailers& thumbnailers
   ) {
     using namespace luciole;
+    if (source.type == FileType::Directory) {
+      return loadFolderPreview(source, side, options, networkFilesystem, cancel, generate);
+    }
     LoadResult result;
     const auto& mime = *source.contentType;
     const bool builtin = hasBuiltinProvider(mime);
@@ -551,7 +722,8 @@ struct luciole::ThumbnailService::State : std::enable_shared_from_this<State> {
               const auto identity = source.identity();
               loaded->loaded.image.sourceKey = "file:" + source.location().uri();
               loaded->loaded.image.revision =
-                  nlohmann::json::array({"pixbuf-media-v1", source.etag().value_or(""),
+                  nlohmann::json::array({source.type == FileType::Directory ? "folder-preview-v1" : "pixbuf-media-v1",
+                                         source.etag().value_or(""),
                                          source.modifiedSeconds.value_or(0), source.size.value_or(0),
                                          revisionText(source.contentRevision), identity ? identity->filesystem : "",
                                          identity ? identity->file : "", request->side, request->options.maxFileMiB})
@@ -660,19 +832,34 @@ luciole::ThumbnailService::request(const DirectoryEntry& source, int pixels, boo
   auto& state = *m_state;
   const auto& mime = source.contentType;
   const auto location = source.location();
+  const bool isFolder = source.type == luciole::FileType::Directory;
   const auto policy = purpose == ThumbnailPurpose::Preview ? ThumbnailPolicy::All : state.options.policy;
-  if (policy == ThumbnailPolicy::Never
-      || state.clearing
-      || !mime
-      || (state.thumbnailers && !hasBuiltinProvider(*mime) && !state.thumbnailers->contains(*mime))
-      || source.type != luciole::FileType::Regular
-      || source.symlink
-      || !source.modifiedSeconds
-      || privateUri(location.uri())
-      || (policy == ThumbnailPolicy::Local && !location.nativePath())) {
+  if (isFolder) {
+    if (policy == ThumbnailPolicy::Never
+        || !state.options.folderPreviews
+        || state.clearing
+        || purpose != ThumbnailPurpose::Thumbnail
+        || pixels < 32
+        || source.symlink
+        || !source.modifiedSeconds
+        || !location.nativePath()
+        || privateUri(location.uri())) {
+      return {};
+    }
+  } else if (policy == ThumbnailPolicy::Never
+             || state.clearing
+             || !mime
+             || (state.thumbnailers && !hasBuiltinProvider(*mime) && !state.thumbnailers->contains(*mime))
+             || source.type != luciole::FileType::Regular
+             || source.symlink
+             || !source.modifiedSeconds
+             || privateUri(location.uri())
+             || (policy == ThumbnailPolicy::Local && !location.nativePath())) {
     return {};
   }
-  const int side = pixelSizeClass(pixels, mime->starts_with("image/") ? purpose : ThumbnailPurpose::Thumbnail);
+  const int side = pixelSizeClass(
+      pixels, (!isFolder && mime && mime->starts_with("image/")) ? purpose : ThumbnailPurpose::Thumbnail
+  );
   const auto key = cacheKey(source, side, purpose);
   auto found = state.cache.find(key);
   if (found != state.cache.end() && found->second.failed && std::chrono::steady_clock::now() >= found->second.retry) {

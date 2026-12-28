@@ -48,6 +48,7 @@ class WorkspaceApplication {
     Flex* strip = nullptr;
     std::array<TabBar, 2> bars;
     bool refreshStrip = true;
+    Flex* trafficLights = nullptr;
     Flex* stripActions = nullptr;
     Button* splitButton = nullptr;
     InputArea* divider = nullptr;

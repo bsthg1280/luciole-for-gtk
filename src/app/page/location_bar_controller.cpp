@@ -56,11 +56,16 @@ std::unique_ptr<Flex> LocationBarController::buildLocationArea() {
   auto locationArea = ui::row(
       {.out = &m_locationArea,
        .align = FlexAlign::Stretch,
-       .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
-       .styleRadius = Style::radiusMd,
+       .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh, 0.42F),
+       .styleRadius = Style::controlHeight * 0.5F,
        .minWidth = 80.0F,
        .height = Style::controlHeight,
-       .flexGrow = 1.0F},
+       .flexGrow = 1.0F,
+       .configure =
+           [](Flex& area) {
+             area.setGlassIntensity(0.68F);
+             area.setBorder(ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.12F}, 1.0F);
+           }},
       ui::button(
           {.out = &m_adminButton,
            .text = i18n::tr("location.admin.badge"),
@@ -126,12 +131,17 @@ std::unique_ptr<Flex> LocationBarController::buildSearchArea() {
        .align = FlexAlign::Center,
        .gap = Style::spaceXs,
        .paddingH = Style::spaceSm,
-       .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
-       .styleRadius = Style::radiusMd,
+       .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh, 0.42F),
+       .styleRadius = Style::controlHeight * 0.5F,
        .minWidth = 220.0F,
        .maxWidth = 220.0F,
        .height = Style::controlHeight,
-       .configure = [](Flex& area) { area.setPadding(0.0F, 0.0F, 0.0F, Style::spaceXs); }},
+       .configure =
+           [](Flex& area) {
+             area.setPadding(0.0F, 0.0F, 0.0F, Style::spaceXs);
+             area.setGlassIntensity(0.68F);
+             area.setBorder(ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.12F}, 1.0F);
+           }},
       ui::button(
           {.out = &m_scopeButton,
            .glyph = "search",

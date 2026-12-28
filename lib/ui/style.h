@@ -12,10 +12,10 @@ namespace Style {
   inline constexpr int animNormal = 200;
   inline constexpr int animSlow = 400;
 
-  inline constexpr float radiusSm = 3.0F;
-  inline constexpr float radiusMd = 6.0F;
-  inline constexpr float radiusLg = 9.0F;
-  inline constexpr float radiusXl = 12.0F;
+  inline constexpr float radiusSm = 5.0F;
+  inline constexpr float radiusMd = 9.0F;
+  inline constexpr float radiusLg = 13.0F;
+  inline constexpr float radiusXl = 20.0F;
 
   inline constexpr float borderWidth = 1.0F;
   inline constexpr float emphasizedBorderWidth = 3.0F;

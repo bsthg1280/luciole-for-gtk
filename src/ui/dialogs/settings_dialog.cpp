@@ -212,6 +212,9 @@ SettingsDialog::SettingsDialog(
       P::ThumbnailMaxFileMib, i18n::tr("settings.thumbnail-size-limit.label"), {1, 1024}, "MiB",
       i18n::tr("settings.thumbnail-size-limit.hint")
   );
+  addBool(
+      P::FolderPreviews, "Folder Previews", "Show peeking thumbnails inside large folder icons"
+  );
   card(i18n::tr("settings.card.cache"));
   addNumber(
       P::ThumbnailCacheMib, i18n::tr("settings.cache-limit.label"), {16, 8192}, "MiB",

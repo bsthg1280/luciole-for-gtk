@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -903,7 +904,7 @@ void MenuController::menuClosed() {
 
 void MenuController::showContextMenu(
     std::vector<ContextMenuControlEntry> entries, std::function<void(int)> action, LayoutRect anchor, bool alignLeft,
-    float preferredWidth
+    float preferredWidth, std::unique_ptr<Node> header, float headerHeight
 ) {
   m_columns.cancelGesture();
   m_page.cancelDrag();
@@ -911,8 +912,10 @@ void MenuController::showContextMenu(
   auto menu = std::make_unique<ContextMenuControl>();
   auto* control = menu.get();
   const bool compact = m_page.settings().compactMenus;
+  const float extraHeader = header ? (headerHeight + 1.0F) : 0.0F;
   const float contentHeight = ContextMenuControl::preferredHeight(entries, entries.size(), 1.0F, compact);
-  const float height = std::min(contentHeight, m_page.popupMaxHeight());
+  const float maxListHeight = std::max(40.0F, m_page.popupMaxHeight() - extraHeader);
+  const float height = std::min(contentHeight, maxListHeight);
   control->setCompact(compact);
   control->setBodyText(!compact);
   control->setMaxVisible(entries.size());
@@ -948,10 +951,19 @@ void MenuController::showContextMenu(
   auto root = ui::column(
       {.align = FlexAlign::Stretch,
        .fill = colorSpecFromRole(ColorRole::SurfaceContainerHigh),
-       .styleRadius = Style::radiusLg},
-      std::move(scrolling)
+       .styleRadius = Style::radiusLg,
+       .configure =
+           [](Flex& card) {
+             card.setGlassIntensity(0.60F);
+             card.setBorder(ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.14F}, 1.0F);
+           }}
   );
-  m_page.showPopup(std::move(root), control, anchor, width, height, alignLeft);
+  if (header) {
+    root->addChild(std::move(header));
+    root->addChild(ui::box({.fill = scaleAlpha(colorSpecFromRole(ColorRole::OutlineVariant), 0.35F), .height = 1.0F}));
+  }
+  root->addChild(std::move(scrolling));
+  m_page.showPopup(std::move(root), control, anchor, width, height + extraHeader, alignLeft);
   m_scroll = scroll;
 }
 
@@ -1330,6 +1342,110 @@ void MenuController::openMenu() {
   entries.push_back(actionEntry(Action::About, request));
   entries.push_back({.label = "", .separator = true});
   entries.push_back(actionEntry(Action::CloseWindow, request));
+  constexpr float kZoomBarHeight = 44.0F;
+  constexpr float kZoomBtnHeight = 28.0F;
+  Button* minusBtn = nullptr;
+  Button* resetBtn = nullptr;
+  Button* plusBtn = nullptr;
+  // Use a shared state struct so callbacks safely read the live button pointers without dangling references.
+  struct ZoomBarRefs {
+    Button* minus = nullptr;
+    Button* reset = nullptr;
+    Button* plus = nullptr;
+  };
+  auto refs = std::make_shared<ZoomBarRefs>();
+  const auto applyRefs = [this, lifetime = std::weak_ptr(m_lifetime), refs]() {
+    if (lifetime.expired() || m_page.popupSurface() == nullptr) {
+      return;
+    }
+    const int step = m_page.zoomStep();
+    const int count = m_page.zoomStepCount();
+    if (refs->minus) {
+      refs->minus->setEnabled(step > 0);
+    }
+    if (refs->plus) {
+      refs->plus->setEnabled(step + 1 < count);
+    }
+    if (refs->reset) {
+      refs->reset->setText(std::format("{}%", m_page.zoomPercent()));
+    }
+    m_page.popupSurface()->requestLayout();
+  };
+  auto zoomBar = ui::row(
+      {.align = FlexAlign::Center,
+       .gap = Style::spaceSm,
+       .paddingV = 6.0F,
+       .paddingH = 12.0F,
+       .height = kZoomBarHeight},
+      ui::label(
+          {.text = "Zoom",
+           .fontSize = Style::fontSizeBody,
+           .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+           .flexGrow = 1.0F}
+      ),
+      ui::row(
+          {.align = FlexAlign::Center,
+           .gap = 2.0F,
+           .padding = 2.0F,
+           .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.55F),
+           .radius = (kZoomBtnHeight + 4.0F) * 0.5F},
+          ui::button(
+              {.out = &minusBtn,
+               .glyph = "minus",
+               .glyphSize = 14.0F,
+               .controlHeight = kZoomBtnHeight,
+               .enabled = m_page.zoomStep() > 0,
+               .variant = ButtonVariant::Ghost,
+               .tooltip = "Zoom Out",
+               .minWidth = kZoomBtnHeight,
+               .maxWidth = kZoomBtnHeight,
+               .padding = 0.0F,
+               .radius = kZoomBtnHeight * 0.5F,
+               .onClick =
+                   [this, applyRefs] {
+                     m_page.changeZoomStep(m_page.zoomStep() - 1);
+                     applyRefs();
+                   }}
+          ),
+          ui::button(
+              {.out = &resetBtn,
+               .text = std::format("{}%", m_page.zoomPercent()),
+               .fontSize = Style::fontSizeCaption,
+               .controlHeight = kZoomBtnHeight,
+               .variant = ButtonVariant::Ghost,
+               .tooltip = "Reset Zoom",
+               .minWidth = 52.0F,
+               .paddingH = 6.0F,
+               .radius = kZoomBtnHeight * 0.5F,
+               .onClick =
+                   [this, applyRefs] {
+                     m_page.resetZoom();
+                     applyRefs();
+                   }}
+          ),
+          ui::button(
+              {.out = &plusBtn,
+               .glyph = "plus",
+               .glyphSize = 14.0F,
+               .controlHeight = kZoomBtnHeight,
+               .enabled = m_page.zoomStep() + 1 < m_page.zoomStepCount(),
+               .variant = ButtonVariant::Ghost,
+               .tooltip = "Zoom In",
+               .minWidth = kZoomBtnHeight,
+               .maxWidth = kZoomBtnHeight,
+               .padding = 0.0F,
+               .radius = kZoomBtnHeight * 0.5F,
+               .onClick =
+                   [this, applyRefs] {
+                     m_page.changeZoomStep(m_page.zoomStep() + 1);
+                     applyRefs();
+                   }}
+          )
+      )
+  );
+  refs->minus = minusBtn;
+  refs->reset = resetBtn;
+  refs->plus = plusBtn;
   showContextMenu(
       std::move(entries),
       [this, request](int id) {
@@ -1337,6 +1453,6 @@ void MenuController::openMenu() {
           m_page.dispatchAction(*action, request);
         }
       },
-      m_page.menuAnchor(), true
+      m_page.menuAnchor(), true, 264.0F, std::move(zoomBar), kZoomBarHeight
   );
 }

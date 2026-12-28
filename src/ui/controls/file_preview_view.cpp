@@ -57,10 +57,14 @@ FilePreviewView::FilePreviewView(
         luciole::dialogHeader(i18n::tr("preview.panel.title"), "eye", std::move(close), &m_heading, std::move(expand))
     );
   } else {
-    // Docked, the preview is part of the flush content plane.
+    // Docked, the preview matches the left floating glass sidebar card.
     setPadding(Style::spaceMd);
     setGap(Style::spaceMd);
-    setFill(colorSpecFromRole(ColorRole::Surface));
+    setFill(colorSpecFromRole(ColorRole::SurfaceContainerHigh, 0.36F));
+    setStyleRadius(Style::radiusLg);
+    setGlassIntensity(0.70F);
+    setBorder(ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.12F}, 1.0F);
+    setClipChildren(true);
     addChild(
         ui::row(
             {.align = FlexAlign::Center, .gap = Style::spaceSm, .minHeight = 24.0F},
@@ -190,6 +194,7 @@ FilePreviewView::FilePreviewView(
                .controlHeight = Style::controlHeightSm,
                .variant = ButtonVariant::Default,
                .paddingH = Style::spaceSm,
+               .radius = Style::controlHeightSm * 0.5F,
                .flexGrow = 1.0F,
                .onClick = std::move(open)}
           ),
@@ -200,6 +205,7 @@ FilePreviewView::FilePreviewView(
                .variant = ButtonVariant::Outline,
                .tooltip = i18n::tr("preview.panel.open-with"),
                .paddingH = Style::spaceSm,
+               .radius = Style::controlHeightSm * 0.5F,
                .flexGrow = 1.0F,
                .onClick = std::move(openWith)}
           )
@@ -277,7 +283,13 @@ void FilePreviewView::sync(
     m_image->bind(luciole::iconSource(entry->icon), colorSpecFromRole(ColorRole::OnSurface));
   }
   const auto* pixels = snapshot.image && snapshot.image->pixels ? &*snapshot.image->pixels : nullptr;
-  if (pixels) {
+  const bool isFolderPreview = entry && entry->type == luciole::FileType::Directory && pixels != nullptr;
+  if (isFolderPreview) {
+    // Transparent folder previews render borderless at full icon size (no rectangular frame or shadow box).
+    m_image->setIconSize(std::min(192.0F, stage.height));
+    m_image->setPreviewHeight(0);
+    m_image->setPreparedImage(snapshot.image);
+  } else if (pixels) {
     // The image box is the whole stage; FileIcon contains the picture in it and rounds the fitted rect.
     m_image->setIconSize(stage.width);
     m_image->setPreviewHeight(stage.height);

@@ -354,9 +354,11 @@ private:
   // List and Columns rows; 0 keeps the view's default size.
   void changeRowIconSize(int size);
   // The current view's step in its icon sizes.
-  int zoomStep() const;
-  void changeZoomStep(int requested);
-  void resetZoom();
+  int zoomStep() const override;
+  int zoomStepCount() const override;
+  int zoomPercent() const override;
+  void changeZoomStep(int requested) override;
+  void resetZoom() override;
   bool zoomFromKey(const KeyboardEvent& event);
   bool zoomFromScroll(const PointerEvent& event);
   void toggleHidden();

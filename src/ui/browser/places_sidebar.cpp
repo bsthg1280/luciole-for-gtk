@@ -92,6 +92,11 @@ luciole::PlacesSidebar::PlacesSidebar(PinService& pins, DriveMonitor& drives, st
   // Rows sit on the window chrome. Their right inset is the 8px resize-handle gap before the content
   // (kWorkspaceInset), so the left inset matches it and nothing else pads the rows horizontally.
   setPadding(luciole::kSideListPadding, 0.0F, luciole::kSideListPadding, Style::spaceSm);
+  setFill(colorSpecFromRole(ColorRole::SurfaceContainerHigh, 0.36F));
+  setStyleRadius(Style::radiusLg);
+  setGlassIntensity(0.75F);
+  setBorder(ColorSpec{.role = std::nullopt, .fixed = rgbHex(0xffffff), .alpha = 0.12F}, 1.0F);
+  setClipChildren(true);
   addChild(
       ui::scrollView(
           {.out = &m_scroll,

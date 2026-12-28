@@ -985,6 +985,7 @@ void BrowserPage::prepare(LayoutRect bounds, bool active, bool roundCorner, bool
   stampFocusKeys(*m_sidebar.bundle());
   // Panes are part of the flush content plane; the split view marks the active pane with the window's top bar.
   m_body->clearBorder();
+  m_body->setGlassIntensity(0.0F);
   if (roundCorner) {
     m_body->setStyleRadii(Radii(Style::radiusXl, 0, 0, 0));
   } else {
@@ -2638,7 +2639,7 @@ void BrowserPage::applySettings(const luciole::BrowserSettings& settings, bool f
     }
   }
   if (m_body && (force || before.backgroundOpacity != settings.backgroundOpacity)) {
-    m_body->setFill(colorSpecFromRole(ColorRole::Surface, static_cast<float>(settings.backgroundOpacity)));
+    m_body->setFill(colorSpecFromRole(ColorRole::Surface, static_cast<float>(settings.backgroundOpacity) * 0.88F));
   }
   if (force || before.folderSizeLimit != settings.folderSizeLimit) {
     m_browser.setFolderSizeLimit(luciole::folderSizeItemLimit(settings.folderSizeLimit));
@@ -2913,6 +2914,20 @@ int BrowserPage::zoomStep() const {
   }
   const auto size = static_cast<int>(rowIconSize());
   return static_cast<int>(std::ranges::find(luciole::kRowIconSizes, size) - luciole::kRowIconSizes.begin());
+}
+
+int BrowserPage::zoomStepCount() const {
+  return static_cast<int>(
+      m_viewMode == luciole::ViewMode::Grid ? luciole::kGridIconSizes.size() : luciole::kRowIconSizes.size()
+  );
+}
+
+int BrowserPage::zoomPercent() const {
+  if (m_viewMode == luciole::ViewMode::Grid) {
+    return static_cast<int>(std::lround(gridIconSize() * 100.0F / static_cast<float>(luciole::kDefaultGridIconSize)));
+  }
+  const float base = luciole::fileRowIconSize(0);
+  return static_cast<int>(std::lround(rowIconSize() * 100.0F / base));
 }
 
 void BrowserPage::changeZoomStep(int requested) {
@@ -3402,7 +3417,7 @@ void BrowserPage::buildScene() {
       ui::column(
           {.out = &m_body,
            .align = FlexAlign::Stretch,
-           .fill = colorSpecFromRole(ColorRole::Surface, static_cast<float>(m_savedSettings.backgroundOpacity)),
+           .fill = colorSpecFromRole(ColorRole::Surface, static_cast<float>(m_savedSettings.backgroundOpacity) * 0.88F),
            .clipChildren = true,
            .participatesInLayout = false},
           ui::column(
@@ -3465,6 +3480,76 @@ void BrowserPage::buildScene() {
 }
 
 std::unique_ptr<Flex> BrowserPage::buildTitlebar() {
+  constexpr float kDotSize = 16.0F;
+  constexpr float kDotGap = 9.0F;
+  constexpr float kDotGlyphSize = 10.0F;
+  const auto makeDotPalette = [](std::uint32_t fillHex, std::uint32_t hoverHex, std::uint32_t pressHex,
+                                 std::uint32_t iconHex) {
+    const auto border = ColorSpec{.role = std::nullopt, .fixed = rgbHex(0x000000), .alpha = 0.25F};
+    const auto icon = ColorSpec{.role = std::nullopt, .fixed = rgbHex(iconHex), .alpha = 0.85F};
+    Button::ButtonPalette palette;
+    palette.borderWidth = 1.0F;
+    palette.normal = Button::ButtonStateColors{
+        .bg = ColorSpec{.role = std::nullopt, .fixed = rgbHex(fillHex), .alpha = 1.0F},
+        .border = border,
+        .label = clearColorSpec(),
+    };
+    palette.hover = Button::ButtonStateColors{
+        .bg = ColorSpec{.role = std::nullopt, .fixed = rgbHex(hoverHex), .alpha = 1.0F},
+        .border = border,
+        .label = icon,
+    };
+    palette.pressed = Button::ButtonStateColors{
+        .bg = ColorSpec{.role = std::nullopt, .fixed = rgbHex(pressHex), .alpha = 1.0F},
+        .border = border,
+        .label = icon,
+    };
+    palette.disabled = Button::ButtonStateColors{
+        .bg = ColorSpec{.role = std::nullopt, .fixed = rgbHex(0x6e6e6e), .alpha = 0.65F},
+        .border = clearColorSpec(),
+        .label = clearColorSpec(),
+    };
+    return palette;
+  };
+  auto lights = ui::row(
+      {.align = FlexAlign::Center, .gap = kDotGap},
+      ui::button(
+          {.glyph = "x",
+           .glyphSize = kDotGlyphSize,
+           .controlHeight = kDotSize,
+           .variant = ButtonVariant::Ghost,
+           .customPalette = makeDotPalette(0xff5f57, 0xff453a, 0xd93c34, 0x4d0000),
+           .minWidth = kDotSize,
+           .maxWidth = kDotSize,
+           .padding = 0.0F,
+           .radius = kDotSize * 0.5F,
+           .onClick = [this] { m_surface->close(); }}
+      ),
+      ui::button(
+          {.glyph = "minus",
+           .glyphSize = kDotGlyphSize,
+           .controlHeight = kDotSize,
+           .variant = ButtonVariant::Ghost,
+           .customPalette = makeDotPalette(0xfebc2e, 0xf5a623, 0xd4941e, 0x5a3d00),
+           .minWidth = kDotSize,
+           .maxWidth = kDotSize,
+           .padding = 0.0F,
+           .radius = kDotSize * 0.5F,
+           .onClick = [this] { m_surface->minimize(); }}
+      ),
+      ui::button(
+          {.glyph = "plus",
+           .glyphSize = kDotGlyphSize,
+           .controlHeight = kDotSize,
+           .variant = ButtonVariant::Ghost,
+           .customPalette = makeDotPalette(0x28c840, 0x1fb436, 0x18982c, 0x004d0c),
+           .minWidth = kDotSize,
+           .maxWidth = kDotSize,
+           .padding = 0.0F,
+           .radius = kDotSize * 0.5F,
+           .onClick = [this] { m_surface->toggleMaximized(); }}
+      )
+  );
   auto title = ui::inputArea(
       {
           .acceptedButtons = InputArea::buttonMask(BTN_LEFT) | InputArea::buttonMask(BTN_RIGHT),
@@ -3495,26 +3580,13 @@ std::unique_ptr<Flex> BrowserPage::buildTitlebar() {
   return ui::row(
       {.out = &m_titlebar,
        .align = FlexAlign::Center,
-       .gap = Style::spaceSm,
-       .padding = Style::spaceSm,
+       .gap = Style::spaceMd,
+       .paddingV = Style::spaceSm,
+       .paddingH = 14.0F,
        .fill = colorSpecFromRole(ColorRole::SurfaceContainer),
        .height = 48.0F},
-      std::move(title),
-      ui::button(
-          {.glyph = "minus",
-           .glyphSize = Style::baseGlyphSize,
-           .variant = ButtonVariant::Ghost,
-           .onClick = [this] { m_surface->minimize(); }}
-      ),
-      ui::button(
-          {.glyph = "square",
-           .glyphSize = Style::baseGlyphSize,
-           .variant = ButtonVariant::Ghost,
-           .onClick = [this] { m_surface->toggleMaximized(); }}
-      ),
-      ui::button({.glyph = "x", .glyphSize = Style::baseGlyphSize, .variant = ButtonVariant::Ghost, .onClick = [this] {
-                    m_surface->close();
-                  }})
+      std::move(lights),
+      std::move(title)
   );
 }
 
@@ -3621,7 +3693,12 @@ std::unique_ptr<Flex> BrowserPage::buildToolbar() {
                  dispatchAction(index == 0 ? Action::Grid : index == 1 ? Action::List : Action::Miller);
                },
            // Same pill colour as the address and search fields; the default track is the chrome colour.
-           .configure = [](Segmented& view) { view.setSurfaceRole(ColorRole::SurfaceContainerHigh); }}
+           .configure =
+               [](Segmented& view) {
+                 view.setSurfaceRole(ColorRole::SurfaceContainerHigh);
+                 view.setSurfaceOpacity(0.42F);
+                 view.setGlassIntensity(0.65F);
+               }}
       ),
       m_operations.buildButton(),
       ui::button(

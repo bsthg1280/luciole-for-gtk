@@ -307,6 +307,13 @@ void Flex::setSoftness(float softness) {
   m_background->setStyle(style);
 }
 
+void Flex::setGlassIntensity(float intensity) {
+  ensureBackground();
+  auto style = m_background->style();
+  style.glassIntensity = std::clamp(intensity, 0.0F, 1.5F);
+  m_background->setStyle(style);
+}
+
 void Flex::setCardStyle(float scale, float fillOpacity, bool showBorder) {
   setFill(colorSpecFromRole(ColorRole::SurfaceContainer, fillOpacity));
   if (showBorder) {
